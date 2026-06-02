@@ -1,6 +1,7 @@
 name: Ophanim
 main: me.stella.bukkit.OphanimBukkit
 version: 2026.05
+load: STARTUP
 authors:
   - StellarSeal_
 libraries:

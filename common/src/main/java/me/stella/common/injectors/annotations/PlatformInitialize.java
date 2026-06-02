@@ -1,6 +1,6 @@
 package me.stella.common.injectors.annotations;
 
-import me.stella.common.injectors.providers.PlatformProvider;
+import me.stella.common.platform.PlatformProvider;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;

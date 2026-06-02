@@ -116,6 +116,13 @@ public abstract class AbstractRecorder {
         return FALLBACK_RECORDERS[ordinal];
     }
 
+    public static AbstractRecorder peekRecorder(MonitorType type) {
+        Objects.requireNonNull(type, "type");
+        int ordinal = type.ordinal();
+        AbstractRecorder recorder = RECORDERS.get(ordinal);
+        return recorder == null ? FALLBACK_RECORDERS[ordinal] : recorder;
+    }
+
     protected final ConcurrentMap<Integer, ProbeMetadata> probeMetadataRegistry() {
         if (monitorType == null) {
             return localProbeMetadata;

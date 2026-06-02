@@ -25,6 +25,12 @@
             <artifactId>annotations</artifactId>
         </dependency>
 
+        <!-- Java Object Layout -->
+        <dependency>
+            <groupId>org.openjdk.jol</groupId>
+            <artifactId>jol-core</artifactId>
+        </dependency>
+
         <!-- Google Guava -->
         <dependency>
             <groupId>com.google.guava</groupId>
