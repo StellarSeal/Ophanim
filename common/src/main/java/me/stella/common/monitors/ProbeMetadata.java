@@ -5,7 +5,10 @@ package me.stella.common.monitors;
  *
  * <p>The instrumentation path can continue to emit only the integer probe id while the richer
  * class names are registered once during setup for logging, inspectors, or socket broadcasts.</p>
+ * 
+ * @deprecated Legacy probe ID metadata. Use {@link SemanticTelemetryFrame} and {@link SemanticMetricKey} instead.
  */
+@Deprecated(forRemoval = true)
 public record ProbeMetadata(
         String eventClassName,
         String eventSimpleName,

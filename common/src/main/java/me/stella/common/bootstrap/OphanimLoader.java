@@ -63,6 +63,27 @@ public final class OphanimLoader {
     }
 
     public static synchronized void shutdown() {
+        // Shutdown diagnostics and logging services first to capture final state
+        me.stella.common.diagnostics.StatisticalDiagnosticService.SELF.cleanupAndClear(
+                service -> {
+                    try {
+                        service.close();
+                    } catch (Exception e) {
+                        OphanimLogger.shared().log(Level.WARNING, "Failed to close diagnostic service", e);
+                    }
+                }
+        );
+        
+        me.stella.common.logging.session.SessionLogManager.SELF.cleanupAndClear(
+                manager -> {
+                    try {
+                        manager.close();
+                    } catch (Exception e) {
+                        OphanimLogger.shared().log(Level.WARNING, "Failed to close session log manager", e);
+                    }
+                }
+        );
+        
         LOGGER.cleanupAndClear(OphanimLogger::shutdown);
         SYSTEM.clear();
         PLATFORM.clear();

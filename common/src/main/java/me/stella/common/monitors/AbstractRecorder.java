@@ -36,7 +36,31 @@ public abstract class AbstractRecorder {
     }
 
     // <TARGET_METHOD: record>
+    /**
+     * @deprecated Legacy probeId-based recording. Use semantic recording methods instead.
+     */
+    @Deprecated(forRemoval = true)
     public abstract void record(int probeId, long executionTimeNanos);
+    
+    /**
+     * Record listener timing with semantic string attributes.
+     * 
+     * <p>This method must be non-blocking, allocation-free on the hot path,
+     * and drop frames if the queue is full rather than blocking the caller.
+     * 
+     * @param eventClassName full JVM class name of the event
+     * @param listenerClassName full JVM class name of the listener
+     * @param executorClassName full JVM class name of the executor
+     * @param pluginName plugin name
+     * @param durationNanos measured duration in nanoseconds
+     */
+    public abstract void recordListener(
+            String eventClassName,
+            String listenerClassName,
+            String executorClassName,
+            String pluginName,
+            long durationNanos
+    );
 
     public void registerProbeMetadata(int probeId, Class<?> eventClass, Class<?> handlerClass) {
         registerProbeMetadata(probeId, ProbeMetadata.fromClasses(eventClass, handlerClass));
@@ -162,7 +186,19 @@ public abstract class AbstractRecorder {
         }
 
         @Override
+        @Deprecated(forRemoval = true)
         public void record(int probeId, long executionTimeNanos) {
+            // Lock-free, allocation-free no-op
+        }
+        
+        @Override
+        public void recordListener(
+                String eventClassName,
+                String listenerClassName,
+                String executorClassName,
+                String pluginName,
+                long durationNanos
+        ) {
             // Lock-free, allocation-free no-op
         }
     }

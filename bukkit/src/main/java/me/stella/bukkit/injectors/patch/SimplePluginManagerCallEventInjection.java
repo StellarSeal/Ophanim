@@ -18,6 +18,10 @@ import org.bukkit.event.Event;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.RegisteredListener;
 
+/**
+ * @deprecated Legacy probe ID injection. Use {@link SimplePluginManagerCallEventSemanticInjection} instead.
+ */
+@Deprecated(forRemoval = true)
 @OphanimPatch(
         id = "bukkit.simple-plugin-manager.call-event.listener-timing",
         mode = PatchMode.FUNCTION_INJECTION,

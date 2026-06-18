@@ -4,6 +4,10 @@ import me.stella.common.monitors.ProbeIdRegistry;
 
 import java.lang.reflect.Field;
 
+/**
+ * @deprecated Legacy probe ID assignment. Use semantic field initialization instead.
+ */
+@Deprecated(forRemoval = true)
 public final class OphanimProbeRegistry {
 
     public static final String PROBE_ID_FIELD = "ophanim$probeId";
@@ -11,6 +15,10 @@ public final class OphanimProbeRegistry {
     private OphanimProbeRegistry() {
     }
 
+    /**
+     * @deprecated Legacy probe ID assignment. Use semantic field initialization instead.
+     */
+    @Deprecated(forRemoval = true)
     public static void assignProbeId(Object target) {
         if (target == null) {
             return;

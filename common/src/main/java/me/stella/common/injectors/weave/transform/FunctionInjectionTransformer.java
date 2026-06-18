@@ -31,6 +31,8 @@ public final class FunctionInjectionTransformer {
 
     private static final String BUKKIT_LISTENER_TIMING_PATCH =
             "bukkit.simple-plugin-manager.call-event.listener-timing";
+    private static final String BUKKIT_LISTENER_TIMING_SEMANTIC_PATCH =
+            "bukkit.simple-plugin-manager.call-event.listener-timing-semantic";
     private static final String BUKKIT_REGISTERED_LISTENER = "org/bukkit/plugin/RegisteredListener";
     private static final String BUKKIT_EVENT_DESC = "(Lorg/bukkit/event/Event;)V";
     private static final String BRIDGE_OWNER = Type.getInternalName(OphanimBridge.class);
@@ -112,9 +114,15 @@ public final class FunctionInjectionTransformer {
     ) throws TransformFailure {
         FunctionInjectionDefinition injection = patch.functionInjection();
         if (instruction instanceof MethodInsnNode methodInsn) {
+            if (canUseBukkitListenerTimingSemantic(patch, methodInsn)) {
+                injectBukkitListenerTimingSemantic(target, method, methodInsn);
+                diagnostics.add(patch.id(), "installed optimized semantic listener timing wrapper in "
+                        + target.name + "." + method.name + method.desc);
+                return;
+            }
             if (canUseBukkitListenerTiming(patch, methodInsn)) {
                 injectBukkitListenerTiming(target, method, methodInsn);
-                diagnostics.add(patch.id(), "installed optimized listener timing wrapper in "
+                diagnostics.add(patch.id(), "installed optimized legacy listener timing wrapper in "
                         + target.name + "." + method.name + method.desc);
                 return;
             }
@@ -131,6 +139,14 @@ public final class FunctionInjectionTransformer {
         injectBeforeOnly(injection, method, instruction);
         diagnostics.add(patch.id(), "installed before-only " + injection.statement().kind() + " injection in "
                 + target.name + "." + method.name + method.desc);
+    }
+
+    private boolean canUseBukkitListenerTimingSemantic(PatchDefinition patch, MethodInsnNode methodInsn) {
+        return BUKKIT_LISTENER_TIMING_SEMANTIC_PATCH.equals(patch.id())
+                && BUKKIT_REGISTERED_LISTENER.equals(methodInsn.owner)
+                && "callEvent".equals(methodInsn.name)
+                && BUKKIT_EVENT_DESC.equals(methodInsn.desc)
+                && methodInsn.getOpcode() == Opcodes.INVOKEVIRTUAL;
     }
 
     private boolean canUseBukkitListenerTiming(PatchDefinition patch, MethodInsnNode methodInsn) {
@@ -294,6 +310,132 @@ public final class FunctionInjectionTransformer {
         instructions.add(new VarInsnNode(Opcodes.LLOAD, startLocal));
         instructions.add(new InsnNode(Opcodes.LSUB));
         instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE_OWNER, "emit", "(IJ)V", false));
+    }
+
+    /**
+     * Optimized semantic listener timing wrapper that reads string fields from RegisteredListener
+     * and emits via OphanimBridge.emitListenerTiming(String, String, String, String, long).
+     * 
+     * <p>This replaces the legacy probe ID wrapper. It is allocation-free because it only reads
+     * stable string references assigned once during registration setup.
+     */
+    private void injectBukkitListenerTimingSemantic(ClassNode target, MethodNode method, MethodInsnNode invocation) {
+        Type[] argumentTypes = Type.getArgumentTypes(invocation.desc);
+        LocalAllocator locals = new LocalAllocator(method);
+        int eventLocal = locals.allocate(argumentTypes[0]);
+        int registrationLocal = locals.allocate(Type.getObjectType(invocation.owner));
+        int startLocal = locals.allocate(Type.LONG_TYPE);
+        int throwableLocal = locals.allocate(Type.getType(Throwable.class));
+        
+        // Semantic field locals
+        int eventClassLocal = locals.allocate(Type.getType(String.class));
+        int listenerClassLocal = locals.allocate(Type.getType(String.class));
+        int executorClassLocal = locals.allocate(Type.getType(String.class));
+        int pluginNameLocal = locals.allocate(Type.getType(String.class));
+
+        LabelNode recordingPath = new LabelNode();
+        LabelNode tryStart = new LabelNode();
+        LabelNode tryEnd = new LabelNode();
+        LabelNode handler = new LabelNode();
+        LabelNode done = new LabelNode();
+
+        InsnList wrapper = new InsnList();
+        
+        // Store event and registration
+        wrapper.add(new VarInsnNode(argumentTypes[0].getOpcode(Opcodes.ISTORE), eventLocal));
+        wrapper.add(new VarInsnNode(Opcodes.ASTORE, registrationLocal));
+        
+        // Check if recording is enabled
+        wrapper.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE_OWNER, "isRecording", "()Z", false));
+        wrapper.add(new JumpInsnNode(Opcodes.IFNE, recordingPath));
+        
+        // Fast path: not recording, just call the method
+        wrapper.add(new VarInsnNode(Opcodes.ALOAD, registrationLocal));
+        wrapper.add(new VarInsnNode(argumentTypes[0].getOpcode(Opcodes.ILOAD), eventLocal));
+        wrapper.add(new MethodInsnNode(invocation.getOpcode(), invocation.owner, invocation.name, invocation.desc, invocation.itf));
+        wrapper.add(new JumpInsnNode(Opcodes.GOTO, done));
+
+        // Recording path: capture semantic fields and timing
+        wrapper.add(recordingPath);
+        
+        // Read semantic fields from RegisteredListener (one-time off stack before invocation)
+        wrapper.add(new VarInsnNode(Opcodes.ALOAD, registrationLocal));
+        wrapper.add(new FieldInsnNode(Opcodes.GETFIELD, invocation.owner, "ophanim$listenerClassName", "Ljava/lang/String;"));
+        wrapper.add(new VarInsnNode(Opcodes.ASTORE, listenerClassLocal));
+        
+        wrapper.add(new VarInsnNode(Opcodes.ALOAD, registrationLocal));
+        wrapper.add(new FieldInsnNode(Opcodes.GETFIELD, invocation.owner, "ophanim$executorClassName", "Ljava/lang/String;"));
+        wrapper.add(new VarInsnNode(Opcodes.ASTORE, executorClassLocal));
+        
+        wrapper.add(new VarInsnNode(Opcodes.ALOAD, registrationLocal));
+        wrapper.add(new FieldInsnNode(Opcodes.GETFIELD, invocation.owner, "ophanim$pluginName", "Ljava/lang/String;"));
+        wrapper.add(new VarInsnNode(Opcodes.ASTORE, pluginNameLocal));
+        
+        // Get event class name (runtime, but only when recording)
+        wrapper.add(new VarInsnNode(argumentTypes[0].getOpcode(Opcodes.ILOAD), eventLocal));
+        wrapper.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/Object", "getClass", "()Ljava/lang/Class;", false));
+        wrapper.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/Class", "getName", "()Ljava/lang/String;", false));
+        wrapper.add(new VarInsnNode(Opcodes.ASTORE, eventClassLocal));
+        
+        // Start timing
+        wrapper.add(new MethodInsnNode(Opcodes.INVOKESTATIC, SYSTEM_OWNER, "nanoTime", "()J", false));
+        wrapper.add(new VarInsnNode(Opcodes.LSTORE, startLocal));
+        
+        // Try block: invoke the actual method
+        wrapper.add(tryStart);
+        wrapper.add(new VarInsnNode(Opcodes.ALOAD, registrationLocal));
+        wrapper.add(new VarInsnNode(argumentTypes[0].getOpcode(Opcodes.ILOAD), eventLocal));
+        wrapper.add(new MethodInsnNode(invocation.getOpcode(), invocation.owner, invocation.name, invocation.desc, invocation.itf));
+        wrapper.add(tryEnd);
+        
+        // Normal path: emit telemetry
+        appendSemanticEmit(wrapper, eventClassLocal, listenerClassLocal, executorClassLocal, pluginNameLocal, startLocal);
+        wrapper.add(new JumpInsnNode(Opcodes.GOTO, done));
+
+        // Exception handler: emit telemetry then rethrow
+        wrapper.add(handler);
+        wrapper.add(new VarInsnNode(Opcodes.ASTORE, throwableLocal));
+        appendSemanticEmit(wrapper, eventClassLocal, listenerClassLocal, executorClassLocal, pluginNameLocal, startLocal);
+        wrapper.add(new VarInsnNode(Opcodes.ALOAD, throwableLocal));
+        wrapper.add(new InsnNode(Opcodes.ATHROW));
+        
+        wrapper.add(done);
+
+        method.instructions.insertBefore(invocation, wrapper);
+        method.instructions.remove(invocation);
+        method.tryCatchBlocks.add(new TryCatchBlockNode(tryStart, tryEnd, handler, null));
+    }
+    
+    /**
+     * Append semantic telemetry emission: OphanimBridge.emitListenerTiming(eventClass, listenerClass, executorClass, pluginName, duration)
+     */
+    private void appendSemanticEmit(
+            InsnList instructions,
+            int eventClassLocal,
+            int listenerClassLocal,
+            int executorClassLocal,
+            int pluginNameLocal,
+            int startLocal
+    ) {
+        // Load all string parameters
+        instructions.add(new VarInsnNode(Opcodes.ALOAD, eventClassLocal));
+        instructions.add(new VarInsnNode(Opcodes.ALOAD, listenerClassLocal));
+        instructions.add(new VarInsnNode(Opcodes.ALOAD, executorClassLocal));
+        instructions.add(new VarInsnNode(Opcodes.ALOAD, pluginNameLocal));
+        
+        // Calculate duration: System.nanoTime() - start
+        instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, SYSTEM_OWNER, "nanoTime", "()J", false));
+        instructions.add(new VarInsnNode(Opcodes.LLOAD, startLocal));
+        instructions.add(new InsnNode(Opcodes.LSUB));
+        
+        // Call OphanimBridge.emitListenerTiming
+        instructions.add(new MethodInsnNode(
+                Opcodes.INVOKESTATIC,
+                BRIDGE_OWNER,
+                "emitListenerTiming",
+                "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)V",
+                false
+        ));
     }
 
     private AbstractInsnNode popFor(Type type) {
