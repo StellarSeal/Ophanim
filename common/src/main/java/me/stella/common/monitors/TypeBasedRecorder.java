@@ -1,12 +1,11 @@
 package me.stella.common.monitors;
 
-import me.stella.common.math.MonitorMath;
 import me.stella.common.scheduler.ExecutionThreadType;
 import me.stella.common.scheduler.TaskDispatcher;
 
-import java.util.AbstractCollection;
-import java.util.Collection;
-import java.util.Iterator;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -30,16 +29,8 @@ public class TypeBasedRecorder extends AbstractRecorder {
     private final AtomicLong readHead;
     private final AtomicLong droppedFrames;
 
-    // Legacy probeId support (deprecated)
-    @Deprecated(forRemoval = true)
-    private final int[] probeQueue;
-
     // Layer 2 (Off-Thread): Aggregation over semantic keys
     private final java.util.concurrent.ConcurrentHashMap<SemanticMetricKey, StatisticsWindow> aggregationWindows;
-    
-    // Legacy aggregation (deprecated)
-    @Deprecated(forRemoval = true)
-    private StatisticsWindow[] legacyAggregationWindows;
 
     public TypeBasedRecorder() {
         this(null);
@@ -60,10 +51,6 @@ public class TypeBasedRecorder extends AbstractRecorder {
         this.readHead = new AtomicLong(0);
         this.droppedFrames = new AtomicLong(0);
 
-        // Legacy support
-        this.probeQueue = new int[QUEUE_CAPACITY];
-        this.legacyAggregationWindows = new StatisticsWindow[256];
-        
         // Semantic aggregation
         this.aggregationWindows = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -76,35 +63,6 @@ public class TypeBasedRecorder extends AbstractRecorder {
         }
     }
 
-    @Override
-    @Deprecated(forRemoval = true)
-    public void record(int probeId, long executionTimeNanos) {
-        long currentTail;
-        long currentHead;
-
-        // CAS Loop to claim the next buffer index safely
-        do {
-            currentTail = writeTail.get();
-            currentHead = readHead.get();
-
-            // Fast failure if the queue wraps entirely (Consumer has stalled)
-            if (currentTail - currentHead >= QUEUE_CAPACITY) {
-                droppedFrames.incrementAndGet();
-                return; // Drop telemetry payload to protect main-thread execution
-            }
-        } while (!writeTail.compareAndSet(currentTail, currentTail + 1));
-
-        // Masking effectively calculates (currentTail % QUEUE_CAPACITY) cheaply
-        int index = (int) (currentTail & QUEUE_MASK);
-
-        probeQueue[index] = probeId;
-        durationQueue[index] = executionTimeNanos;
-        timestampQueue[index] = System.nanoTime();
-
-        // Release semantic ensures visibility to the consumer thread AFTER payload is written
-        frameStates.setRelease(index, 1);
-    }
-    
     @Override
     public void recordListener(
             String eventClassName,
@@ -159,18 +117,13 @@ public class TypeBasedRecorder extends AbstractRecorder {
                     String pluginName = pluginNameQueue[index];
                     long duration = durationQueue[index];
                     long timestamp = timestampQueue[index];
-                    int legacyProbeId = probeQueue[index];
 
                     frameStates.setRelease(index, 0); // Clear slot
                     readHead.lazySet(currentHead + 1); // Advance read pointer locally
 
                     // Ingest into aggregation layer
                     if (eventClass != null) {
-                        // New semantic path
                         ingestSemanticFrame(eventClass, listenerClass, executorClass, pluginName, duration);
-                    } else if (legacyProbeId > 0) {
-                        // Legacy probeId path
-                        ingestIntoLegacyAggregation(legacyProbeId, duration);
                     }
                     continue;
                 }
@@ -197,35 +150,6 @@ public class TypeBasedRecorder extends AbstractRecorder {
         aggregationWindows.computeIfAbsent(key, k -> new StatisticsWindow()).addSample(duration);
     }
 
-    @Deprecated(forRemoval = true)
-    private void ingestIntoLegacyAggregation(int probeId, long duration) {
-        if (probeId >= legacyAggregationWindows.length) {
-            int newCapacity = Math.max(legacyAggregationWindows.length * 2, probeId + 16);
-            StatisticsWindow[] expanded = new StatisticsWindow[newCapacity];
-            System.arraycopy(legacyAggregationWindows, 0, expanded, 0, legacyAggregationWindows.length);
-            legacyAggregationWindows = expanded;
-        }
-
-        if (legacyAggregationWindows[probeId] == null) {
-            legacyAggregationWindows[probeId] = new StatisticsWindow();
-        }
-
-        legacyAggregationWindows[probeId].addSample(duration);
-    }
-
-    // Mathematical Exposures (Accessible asynchronously for WebSocket / Inspector dispatch)
-    @Deprecated(forRemoval = true)
-    public double getMeanExecution(int probeId) {
-        if (probeId >= legacyAggregationWindows.length || legacyAggregationWindows[probeId] == null) return 0.0D;
-        return MonitorMath.mean(legacyAggregationWindows[probeId].asCollection());
-    }
-
-    @Deprecated(forRemoval = true)
-    public double getStandardDeviation(int probeId) {
-        if (probeId >= legacyAggregationWindows.length || legacyAggregationWindows[probeId] == null) return 0.0D;
-        return MonitorMath.standardDeviation(legacyAggregationWindows[probeId].asCollection(), getMeanExecution(probeId));
-    }
-    
     /**
      * Get dropped frame count for diagnostics.
      */
@@ -235,11 +159,17 @@ public class TypeBasedRecorder extends AbstractRecorder {
     
     /**
      * Snapshot current semantic aggregation windows for diagnostics.
-     * 
-     * <p>Returns defensive copy for safe off-thread consumption.
+     *
+     * <p>Copies each window's samples into a fresh array, so the result is safe for off-thread
+     * consumption. Allocates; must not be called from hot paths. Transitional: replaced by the
+     * Phase 1 metric registry.
      */
-    public java.util.Map<SemanticMetricKey, StatisticsWindow> snapshotSemanticWindows() {
-        return new java.util.HashMap<>(aggregationWindows);
+    public Map<SemanticMetricKey, long[]> snapshotSemanticSamples() {
+        Map<SemanticMetricKey, long[]> snapshot = new HashMap<>();
+        for (Map.Entry<SemanticMetricKey, StatisticsWindow> entry : aggregationWindows.entrySet()) {
+            snapshot.put(entry.getKey(), entry.getValue().copySamples());
+        }
+        return snapshot;
     }
 
     /**
@@ -257,27 +187,8 @@ public class TypeBasedRecorder extends AbstractRecorder {
             if (count < MAX_SAMPLES) count++;
         }
 
-        /**
-         * Ephemeral boxed collection mapping required strictly to interface with MonitorMath
-         * without altering its established parameter type constraints.
-         */
-        public Collection<Long> asCollection() {
-            return new AbstractCollection<>() {
-                @Override
-                public Iterator<Long> iterator() {
-                    return new Iterator<>() {
-                        private int idx = 0;
-                        @Override
-                        public boolean hasNext() { return idx < count; }
-                        @Override
-                        public Long next() { return samples[idx++]; } // Implicit boxing
-                    };
-                }
-                @Override
-                public int size() {
-                    return count;
-                }
-            };
+        public long[] copySamples() {
+            return Arrays.copyOf(samples, count);
         }
     }
 }

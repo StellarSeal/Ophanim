@@ -4,10 +4,7 @@ import me.stella.common.logging.OphanimLogger;
 import me.stella.common.scheduler.ExecutionThreadType;
 import me.stella.common.scheduler.TaskDispatcher;
 
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.logging.Level;
@@ -20,11 +17,9 @@ public abstract class AbstractRecorder {
     // State array for non-blocking lazy initialization (0 = UNINITIALIZED, 1 = INITIALIZING, 2 = READY)
     private static final AtomicIntegerArray INIT_STATES = new AtomicIntegerArray(MonitorType.values().length);
 
-    private static final ConcurrentMap<Integer, ProbeMetadata>[] PROBE_METADATA = createMetadataRegistries();
     private static final AbstractRecorder[] FALLBACK_RECORDERS = createFallbackRecorders();
 
     private final MonitorType monitorType;
-    private final ConcurrentMap<Integer, ProbeMetadata> localProbeMetadata;
 
     public AbstractRecorder() {
         this(null);
@@ -32,16 +27,8 @@ public abstract class AbstractRecorder {
 
     protected AbstractRecorder(MonitorType monitorType) {
         this.monitorType = monitorType;
-        this.localProbeMetadata = monitorType == null ? new ConcurrentHashMap<>() : null;
     }
 
-    // <TARGET_METHOD: record>
-    /**
-     * @deprecated Legacy probeId-based recording. Use semantic recording methods instead.
-     */
-    @Deprecated(forRemoval = true)
-    public abstract void record(int probeId, long executionTimeNanos);
-    
     /**
      * Record listener timing with semantic string attributes.
      * 
@@ -61,47 +48,6 @@ public abstract class AbstractRecorder {
             String pluginName,
             long durationNanos
     );
-
-    public void registerProbeMetadata(int probeId, Class<?> eventClass, Class<?> handlerClass) {
-        registerProbeMetadata(probeId, ProbeMetadata.fromClasses(eventClass, handlerClass));
-    }
-
-    public void registerProbeMetadata(int probeId, String eventClassName, String handlerClassName) {
-        registerProbeMetadata(probeId, ProbeMetadata.fromClassNames(eventClassName, handlerClassName));
-    }
-
-    public void registerProbeMetadata(
-            int probeId,
-            String eventClassName,
-            String eventSimpleName,
-            String handlerClassName,
-            String handlerSimpleName
-    ) {
-        registerProbeMetadata(probeId, ProbeMetadata.fromClassNames(
-                eventClassName,
-                eventSimpleName,
-                handlerClassName,
-                handlerSimpleName
-        ));
-    }
-
-    public void registerProbeMetadata(int probeId, ProbeMetadata metadata) {
-        validateProbeId(probeId);
-        probeMetadataRegistry().put(probeId, Objects.requireNonNull(metadata, "metadata"));
-    }
-
-    public ProbeMetadata getProbeMetadata(int probeId) {
-        validateProbeId(probeId);
-        return probeMetadataRegistry().get(probeId);
-    }
-
-    public ProbeMetadata getMetadata(int probeId) {
-        return getProbeMetadata(probeId);
-    }
-
-    public Map<Integer, ProbeMetadata> snapshotProbeMetadata() {
-        return Map.copyOf(probeMetadataRegistry());
-    }
 
     // <TARGET_METHOD: getRecorder>
     public static AbstractRecorder getRecorder(MonitorType type) {
@@ -147,30 +93,6 @@ public abstract class AbstractRecorder {
         return recorder == null ? FALLBACK_RECORDERS[ordinal] : recorder;
     }
 
-    protected final ConcurrentMap<Integer, ProbeMetadata> probeMetadataRegistry() {
-        if (monitorType == null) {
-            return localProbeMetadata;
-        }
-
-        return PROBE_METADATA[monitorType.ordinal()];
-    }
-
-    private static void validateProbeId(int probeId) {
-        if (probeId < 0) {
-            throw new IllegalArgumentException("probeId must be non-negative");
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private static ConcurrentMap<Integer, ProbeMetadata>[] createMetadataRegistries() {
-        MonitorType[] types = MonitorType.values();
-        ConcurrentMap<Integer, ProbeMetadata>[] registries = new ConcurrentMap[types.length];
-        for (int index = 0; index < types.length; index++) {
-            registries[index] = new ConcurrentHashMap<>();
-        }
-        return registries;
-    }
-
     private static AbstractRecorder[] createFallbackRecorders() {
         MonitorType[] types = MonitorType.values();
         AbstractRecorder[] recorders = new AbstractRecorder[types.length];
@@ -185,12 +107,6 @@ public abstract class AbstractRecorder {
             super(type);
         }
 
-        @Override
-        @Deprecated(forRemoval = true)
-        public void record(int probeId, long executionTimeNanos) {
-            // Lock-free, allocation-free no-op
-        }
-        
         @Override
         public void recordListener(
                 String eventClassName,

@@ -10,7 +10,6 @@ import me.stella.common.injectors.weave.model.HookMethod;
 import me.stella.common.injectors.weave.model.PatchDefinition;
 import me.stella.common.injectors.weave.model.StatementSelector;
 import me.stella.common.injectors.weave.runtime.OphanimBridge;
-import me.stella.common.injectors.weave.runtime.OphanimProbeRegistry;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -29,8 +28,6 @@ import java.util.List;
 
 public final class FunctionInjectionTransformer {
 
-    private static final String BUKKIT_LISTENER_TIMING_PATCH =
-            "bukkit.simple-plugin-manager.call-event.listener-timing";
     private static final String BUKKIT_LISTENER_TIMING_SEMANTIC_PATCH =
             "bukkit.simple-plugin-manager.call-event.listener-timing-semantic";
     private static final String BUKKIT_REGISTERED_LISTENER = "org/bukkit/plugin/RegisteredListener";
@@ -120,12 +117,6 @@ public final class FunctionInjectionTransformer {
                         + target.name + "." + method.name + method.desc);
                 return;
             }
-            if (canUseBukkitListenerTiming(patch, methodInsn)) {
-                injectBukkitListenerTiming(target, method, methodInsn);
-                diagnostics.add(patch.id(), "installed optimized legacy listener timing wrapper in "
-                        + target.name + "." + method.name + method.desc);
-                return;
-            }
             injectGenericInvocation(injection, method, methodInsn);
             diagnostics.add(patch.id(), "installed generic invocation wrapper in "
                     + target.name + "." + method.name + method.desc);
@@ -143,14 +134,6 @@ public final class FunctionInjectionTransformer {
 
     private boolean canUseBukkitListenerTimingSemantic(PatchDefinition patch, MethodInsnNode methodInsn) {
         return BUKKIT_LISTENER_TIMING_SEMANTIC_PATCH.equals(patch.id())
-                && BUKKIT_REGISTERED_LISTENER.equals(methodInsn.owner)
-                && "callEvent".equals(methodInsn.name)
-                && BUKKIT_EVENT_DESC.equals(methodInsn.desc)
-                && methodInsn.getOpcode() == Opcodes.INVOKEVIRTUAL;
-    }
-
-    private boolean canUseBukkitListenerTiming(PatchDefinition patch, MethodInsnNode methodInsn) {
-        return BUKKIT_LISTENER_TIMING_PATCH.equals(patch.id())
                 && BUKKIT_REGISTERED_LISTENER.equals(methodInsn.owner)
                 && "callEvent".equals(methodInsn.name)
                 && BUKKIT_EVENT_DESC.equals(methodInsn.desc)
@@ -251,72 +234,11 @@ public final class FunctionInjectionTransformer {
         method.tryCatchBlocks.add(new TryCatchBlockNode(tryStart, tryEnd, handler, null));
     }
 
-    private void injectBukkitListenerTiming(ClassNode target, MethodNode method, MethodInsnNode invocation) {
-        Type[] argumentTypes = Type.getArgumentTypes(invocation.desc);
-        LocalAllocator locals = new LocalAllocator(method);
-        int eventLocal = locals.allocate(argumentTypes[0]);
-        int registrationLocal = locals.allocate(Type.getObjectType(invocation.owner));
-        int startLocal = locals.allocate(Type.LONG_TYPE);
-        int throwableLocal = locals.allocate(Type.getType(Throwable.class));
-
-        LabelNode recordingPath = new LabelNode();
-        LabelNode tryStart = new LabelNode();
-        LabelNode tryEnd = new LabelNode();
-        LabelNode handler = new LabelNode();
-        LabelNode done = new LabelNode();
-
-        InsnList wrapper = new InsnList();
-        wrapper.add(new VarInsnNode(argumentTypes[0].getOpcode(Opcodes.ISTORE), eventLocal));
-        wrapper.add(new VarInsnNode(Opcodes.ASTORE, registrationLocal));
-        wrapper.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE_OWNER, "isRecording", "()Z", false));
-        wrapper.add(new JumpInsnNode(Opcodes.IFNE, recordingPath));
-        wrapper.add(new VarInsnNode(Opcodes.ALOAD, registrationLocal));
-        wrapper.add(new VarInsnNode(argumentTypes[0].getOpcode(Opcodes.ILOAD), eventLocal));
-        wrapper.add(new MethodInsnNode(invocation.getOpcode(), invocation.owner, invocation.name, invocation.desc, invocation.itf));
-        wrapper.add(new JumpInsnNode(Opcodes.GOTO, done));
-
-        wrapper.add(recordingPath);
-        wrapper.add(new MethodInsnNode(Opcodes.INVOKESTATIC, SYSTEM_OWNER, "nanoTime", "()J", false));
-        wrapper.add(new VarInsnNode(Opcodes.LSTORE, startLocal));
-        wrapper.add(tryStart);
-        wrapper.add(new VarInsnNode(Opcodes.ALOAD, registrationLocal));
-        wrapper.add(new VarInsnNode(argumentTypes[0].getOpcode(Opcodes.ILOAD), eventLocal));
-        wrapper.add(new MethodInsnNode(invocation.getOpcode(), invocation.owner, invocation.name, invocation.desc, invocation.itf));
-        wrapper.add(tryEnd);
-        appendBukkitEmit(wrapper, invocation.owner, registrationLocal, startLocal);
-        wrapper.add(new JumpInsnNode(Opcodes.GOTO, done));
-
-        wrapper.add(handler);
-        wrapper.add(new VarInsnNode(Opcodes.ASTORE, throwableLocal));
-        appendBukkitEmit(wrapper, invocation.owner, registrationLocal, startLocal);
-        wrapper.add(new VarInsnNode(Opcodes.ALOAD, throwableLocal));
-        wrapper.add(new InsnNode(Opcodes.ATHROW));
-        wrapper.add(done);
-
-        method.instructions.insertBefore(invocation, wrapper);
-        method.instructions.remove(invocation);
-        method.tryCatchBlocks.add(new TryCatchBlockNode(tryStart, tryEnd, handler, null));
-    }
-
-    private void appendBukkitEmit(InsnList instructions, String registeredListenerOwner, int registrationLocal, int startLocal) {
-        instructions.add(new VarInsnNode(Opcodes.ALOAD, registrationLocal));
-        instructions.add(new FieldInsnNode(
-                Opcodes.GETFIELD,
-                registeredListenerOwner,
-                OphanimProbeRegistry.PROBE_ID_FIELD,
-                "I"
-        ));
-        instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, SYSTEM_OWNER, "nanoTime", "()J", false));
-        instructions.add(new VarInsnNode(Opcodes.LLOAD, startLocal));
-        instructions.add(new InsnNode(Opcodes.LSUB));
-        instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, BRIDGE_OWNER, "emit", "(IJ)V", false));
-    }
-
     /**
      * Optimized semantic listener timing wrapper that reads string fields from RegisteredListener
      * and emits via OphanimBridge.emitListenerTiming(String, String, String, String, long).
      * 
-     * <p>This replaces the legacy probe ID wrapper. It is allocation-free because it only reads
+     * <p>It is allocation-free because it only reads
      * stable string references assigned once during registration setup.
      */
     private void injectBukkitListenerTimingSemantic(ClassNode target, MethodNode method, MethodInsnNode invocation) {

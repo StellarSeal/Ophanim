@@ -1,29 +1,16 @@
 package me.stella.common.bootstrap;
 
-import com.google.common.reflect.ClassPath;
-import me.stella.common.injectors.annotations.Platform;
 import me.stella.common.platform.ServerPlatform;
 import me.stella.common.scheduler.TaskDispatcher;
 
-import java.lang.reflect.Modifier;
-import java.util.Objects;
-
+/**
+ * Transitional stub. The Guava classpath scan was removed with the Guava dependency (D19);
+ * it never matched anything. WP-B2 deletes this class and sources the dispatcher from the
+ * {@code PlatformProvider}.
+ */
 public class TaskDispatcherLocator {
 
-    @SuppressWarnings("unchecked")
-    public static TaskDispatcher findDispatcher(ServerPlatform platform) throws Exception {
-        ClassPath path = ClassPath.from(TaskDispatcherLocator.class.getClassLoader());
-        for(ClassPath.ClassInfo clazzInfo: path.getAllClasses()) {
-            Class<?> clazz = clazzInfo.getClass();
-            if(TaskDispatcher.class.isAssignableFrom(clazz)
-                    && !clazz.isInterface()
-                    && !Modifier.isAbstract(clazz.getModifiers())
-                    && clazz.isAnnotationPresent(Platform.class)) {
-                Platform clazzPlatform = clazz.getAnnotation(Platform.class);
-                if(Objects.equals(clazzPlatform.platform(), platform))
-                    return ((Class<? extends TaskDispatcher>)clazz).getConstructor().newInstance();
-            }
-        }
+    public static TaskDispatcher findDispatcher(ServerPlatform platform) {
         return null;
     }
 

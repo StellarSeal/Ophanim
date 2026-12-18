@@ -22,45 +22,25 @@
         <ophanim.out.dir>${maven.multiModuleProjectDirectory}/out</ophanim.out.dir>
 
         <!-- Common Dependencies -->
-        <guava.version>33.6.0-jre</guava.version>
-        <oshi.version>7.1.0</oshi.version>
-        <bytebuddy.version>1.14.18</bytebuddy.version>
-        <netty.version>4.1.117.Final</netty.version>
-        <jol.version>0.17</jol.version>
+        <bytebuddy.version>1.17.7</bytebuddy.version>
         <asm.version>9.9.1</asm.version>
         <annotations.version>26.1.0</annotations.version>
+        <junit.version>5.11.4</junit.version>
 
         <!-- Bukkit Dependencies -->
-        <spigot-api.version>1.21.4-R0.1-SNAPSHOT</spigot-api.version>
-        <protocollib.version>5.1.0</protocollib.version>
-        <spark-api.version>0.1-SNAPSHOT</spark-api.version>
+        <paper-api.version>1.21.4-R0.1-SNAPSHOT</paper-api.version>
 
         <!-- Velocity Dependencies -->
         <velocity-api.version>3.5.0-SNAPSHOT</velocity-api.version>
 
         <!-- Maven Plugin Versions -->
         <maven.compiler.plugin.version>3.13.0</maven.compiler.plugin.version>
-        <maven.shade.plugin.version>3.5.3</maven.shade.plugin.version>
+        <maven.shade.plugin.version>3.6.1</maven.shade.plugin.version>
         <maven.resources.plugin.version>3.3.1</maven.resources.plugin.version>
+        <maven.surefire.plugin.version>3.5.2</maven.surefire.plugin.version>
     </properties>
 
     <repositories>
-        <repository>
-            <id>sonatype</id>
-            <url>https://oss.sonatype.org/content/groups/public/</url>
-        </repository>
-        <repository>
-            <id>sonatype-snapshots</id>
-            <url>https://oss.sonatype.org/content/repositories/snapshots</url>
-        </repository>
-        <repository>
-            <id>spigotmc-repo</id>
-            <url>https://hub.spigotmc.org/nexus/content/repositories/snapshots/</url>
-        </repository>
-        <repository>
-            <id>dmulloy2-repo</id>
-            <url>https://repo.dmulloy2.net/repository/public/</url>
-        </repository>
         <repository>
             <id>papermc</id>
             <url>https://repo.papermc.io/repository/maven-public/</url>
@@ -84,29 +64,21 @@
 
             <!-- Common Dependencies -->
             <dependency>
-                <groupId>com.github.oshi</groupId>
-                <artifactId>oshi-core</artifactId>
-                <version>${oshi.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.google.guava</groupId>
-                <artifactId>guava</artifactId>
-                <version>${guava.version}</version>
-            </dependency>
-            <dependency>
                 <groupId>net.bytebuddy</groupId>
                 <artifactId>byte-buddy</artifactId>
                 <version>${bytebuddy.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.netty</groupId>
-                <artifactId>netty-all</artifactId>
-                <version>${netty.version}</version>
+                <groupId>net.bytebuddy</groupId>
+                <artifactId>byte-buddy-agent</artifactId>
+                <version>${bytebuddy.version}</version>
             </dependency>
             <dependency>
-                <groupId>org.openjdk.jol</groupId>
-                <artifactId>jol-core</artifactId>
-                <version>${jol.version}</version>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
             <dependency>
                 <groupId>org.ow2.asm</groupId>
@@ -126,21 +98,9 @@
 
             <!-- Bukkit Dependencies -->
             <dependency>
-                <groupId>org.spigotmc</groupId>
-                <artifactId>spigot-api</artifactId>
-                <version>${spigot-api.version}</version>
-                <scope>provided</scope>
-            </dependency>
-            <dependency>
-                <groupId>com.comphenix.protocol</groupId>
-                <artifactId>ProtocolLib</artifactId>
-                <version>${protocollib.version}</version>
-                <scope>provided</scope>
-            </dependency>
-            <dependency>
-                <groupId>me.lucko</groupId>
-                <artifactId>spark-api</artifactId>
-                <version>${spark-api.version}</version>
+                <groupId>io.papermc.paper</groupId>
+                <artifactId>paper-api</artifactId>
+                <version>${paper-api.version}</version>
                 <scope>provided</scope>
             </dependency>
 
@@ -155,6 +115,12 @@
     </dependencyManagement>
 
     <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+            </plugin>
+        </plugins>
         <pluginManagement>
             <plugins>
                 <plugin>
@@ -164,6 +130,11 @@
                     <configuration>
                         <release>${maven.compiler.release}</release>
                     </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>${maven.surefire.plugin.version}</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>

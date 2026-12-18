@@ -1,15 +1,19 @@
 package me.stella.common.logging;
 
+import org.junit.jupiter.api.Test;
+
 import java.util.logging.Level;
 
-public final class OphanimLoggerSmokeTest {
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
-    private OphanimLoggerSmokeTest() {
-    }
+class OphanimLoggerSmokeTest {
 
-    public static void main(String[] args) {
-        OphanimLogger logger = OphanimLogger.shared("Ophanim-Smoke", Level.INFO);
-        logger.info("Ophanim logger smoke test passed");
-        logger.shutdown();
+    @Test
+    void sharedLoggerLogsAndShutsDown() {
+        assertDoesNotThrow(() -> {
+            OphanimLogger logger = OphanimLogger.shared("Ophanim-Smoke", Level.INFO);
+            logger.info("Ophanim logger smoke test passed");
+            logger.shutdown();
+        });
     }
 }

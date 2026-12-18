@@ -7,7 +7,6 @@ import me.stella.common.platform.PlatformProvider;
 import me.stella.common.scheduler.TaskDispatcher;
 import me.stella.common.utility.MutableReference;
 import me.stella.common.bootstrap.lifecycle.PlatformLifecycleBootstrap;
-import oshi.SystemInfo;
 
 import java.lang.reflect.Method;
 import java.util.logging.Level;
@@ -15,7 +14,6 @@ import java.util.logging.Level;
 @SuppressWarnings("unused")
 public final class OphanimLoader {
 
-    public static final MutableReference<SystemInfo> SYSTEM = MutableReference.empty();
     public static final MutableReference<OphanimPlatform> PLATFORM = MutableReference.empty();
     public static final MutableReference<OphanimLogger> LOGGER = MutableReference.empty();
 
@@ -55,7 +53,6 @@ public final class OphanimLoader {
         if (!TaskDispatcher.SELF.isSet()) {
             TaskDispatcher.SELF.set(TaskDispatcherLocator.findDispatcher(platform.platform()));
         }
-        SYSTEM.provide(SystemInfo::new);
     }
 
     public static OphanimLogger logger() {
@@ -85,7 +82,6 @@ public final class OphanimLoader {
         );
         
         LOGGER.cleanupAndClear(OphanimLogger::shutdown);
-        SYSTEM.clear();
         PLATFORM.clear();
         TaskDispatcher.SELF.clear();
     }

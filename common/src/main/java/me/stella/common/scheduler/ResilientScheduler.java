@@ -1,7 +1,6 @@
 package me.stella.common.scheduler;
 
 import me.stella.common.logging.OphanimLogger;
-import oshi.SystemInfo;
 
 import java.time.Duration;
 import java.util.Objects;
@@ -48,11 +47,7 @@ public class ResilientScheduler implements AutoCloseable {
     }
 
     public static int detectCpuCores() {
-        try {
-            return Math.max(1, new SystemInfo().getHardware().getProcessor().getLogicalProcessorCount());
-        } catch (Exception ignored) {
-            return Math.max(1, Runtime.getRuntime().availableProcessors());
-        }
+        return Math.max(1, Runtime.getRuntime().availableProcessors());
     }
 
     public static int computeAsyncThreads(int cores, int multiplier, int minimum) {

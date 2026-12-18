@@ -1,7 +1,5 @@
 package me.stella.common.math;
 
-import org.openjdk.jol.info.GraphLayout;
-
 import java.util.Collection;
 
 public final class MonitorMath {
@@ -9,14 +7,6 @@ public final class MonitorMath {
     private static final double EPSILON = 1.0E-9D;
 
     private MonitorMath() {
-    }
-
-    public static long estimatePacketBytes(Object packetHandle) {
-        try {
-            return GraphLayout.parseInstance(packetHandle).totalSize();
-        } catch (Throwable ignored) {
-            return 0L;
-        }
     }
 
     public static double mean(Collection<? extends Number> values) {

@@ -9,6 +9,8 @@ import me.stella.common.injectors.weave.runtime.OphanimBridge;
 import me.stella.common.injectors.weave.runtime.TransformedClassRegistry;
 import me.stella.common.injectors.weave.transform.OphanimClassFileTransformer;
 import me.stella.common.injectors.weave.transform.OphanimWeaveEngine;
+import me.stella.common.scheduler.ResilientScheduler;
+import me.stella.common.scheduler.TaskDispatcher;
 import me.stella.common.utility.MutableReference;
 import me.stella.common.injectors.weave.verify.PatchValidator;
 import net.bytebuddy.agent.ByteBuddyAgent;
@@ -105,7 +107,10 @@ public final class OphanimWeaveBootstrap {
             me.stella.common.logging.session.SessionLogManager logManager = 
                     me.stella.common.logging.session.SessionLogManager.create(platformName, version);
             me.stella.common.logging.session.SessionLogManager.SELF.set(logManager);
-            logManager.startAutoCommit();
+            // Transitional wiring (WP-B2 moves service ownership to OphanimRuntime)
+            TaskDispatcher dispatcher = TaskDispatcher.SELF.get();
+            ResilientScheduler scheduler = dispatcher == null ? null : dispatcher.scheduler();
+            logManager.startAutoCommit(scheduler);
             
             // Start diagnostic service
             me.stella.common.diagnostics.StatisticalDiagnosticService diagnosticService = 
@@ -113,7 +118,7 @@ public final class OphanimWeaveBootstrap {
                             me.stella.common.diagnostics.DiagnosticSettings.DEFAULT
                     );
             me.stella.common.diagnostics.StatisticalDiagnosticService.SELF.set(diagnosticService);
-            diagnosticService.start();
+            diagnosticService.start(scheduler);
             
             // Register JVM shutdown hook
             Runtime.getRuntime().addShutdownHook(new Thread(() -> {

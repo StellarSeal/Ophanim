@@ -9,7 +9,7 @@ import org.objectweb.asm.tree.MethodNode;
 
 public final class BukkitPluginManagerRecognizer implements PlatformTargetRecognizer {
 
-    private static final String PATCH_ID = "bukkit.simple-plugin-manager.call-event.listener-timing";
+    private static final String PATCH_ID = "bukkit.simple-plugin-manager.call-event.listener-timing-semantic";
     private static final String PLUGIN_MANAGER = "org/bukkit/plugin/PluginManager";
     private static final String REGISTERED_LISTENER = "org/bukkit/plugin/RegisteredListener";
     private static final String CALL_EVENT_DESC = "(Lorg/bukkit/event/Event;)V";

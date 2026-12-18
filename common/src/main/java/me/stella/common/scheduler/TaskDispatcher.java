@@ -19,6 +19,10 @@ public abstract class TaskDispatcher {
         this.scheduler = scheduler;
     }
 
+    public ResilientScheduler scheduler() {
+        return scheduler;
+    }
+
     public CompletableFuture<Void> dispatch(ExecutionThreadType thread, Runnable runnable) {
         switch(thread) {
             case SYNC -> {

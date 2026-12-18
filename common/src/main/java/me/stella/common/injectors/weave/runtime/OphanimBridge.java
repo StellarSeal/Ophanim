@@ -36,20 +36,6 @@ public final class OphanimBridge {
     }
 
     /**
-     * @deprecated Legacy probeId-based API. Use {@link #emitListenerTiming} instead.
-     */
-    @Deprecated(forRemoval = true)
-    public static void emit(int probeId, long executionTimeNanos) {
-        AbstractRecorder recorder = AbstractRecorder.peekRecorder(MonitorType.LISTENERS);
-        if (recorder != listenerRecorder) {
-            listenerRecorder = recorder;
-        }
-        if (recorder != null && probeId > 0 && executionTimeNanos >= 0L) {
-            recorder.record(probeId, executionTimeNanos);
-        }
-    }
-
-    /**
      * Emit listener timing telemetry with semantic string attributes.
      * 
      * <p>This method is allocation-free and suitable for hot-path bytecode injection.

@@ -3,16 +3,14 @@ package me.stella.common.logging.session;
 import me.stella.common.diagnostics.DiagnosticMetricSnapshot;
 import me.stella.common.logging.OphanimLogger;
 import me.stella.common.monitors.SemanticTelemetryFrame;
-import me.stella.common.scheduler.ExecutionThreadType;
 import me.stella.common.scheduler.ResilientScheduler;
-import me.stella.common.scheduler.TaskDispatcher;
-import me.stella.common.scheduler.TaskHandle;
 import me.stella.common.utility.MutableReference;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
@@ -46,7 +44,7 @@ public final class SessionLogManager implements AutoCloseable {
     private final JsonLinesLogWriter telemetryWriter;
     private final JsonLinesLogWriter diagnosticsWriter;
     private final AtomicBoolean closed;
-    private volatile TaskHandle<?> autoCommitTask;
+    private volatile ResilientScheduler.TaskHandle<?> autoCommitTask;
     
     public SessionLogManager(Path logBase, String platform, String version) throws IOException {
         this.session = LogSession.create();
@@ -83,26 +81,19 @@ public final class SessionLogManager implements AutoCloseable {
     /**
      * Start auto-commit task.
      */
-    public void startAutoCommit() {
+    public void startAutoCommit(ResilientScheduler scheduler) {
         if (closed.get()) {
             return;
         }
-        
-        TaskDispatcher dispatcher = TaskDispatcher.SELF.get();
-        if (dispatcher == null) {
-            OphanimLogger.shared().log(Level.WARNING, "TaskDispatcher unavailable, auto-commit disabled");
+        if (scheduler == null) {
+            OphanimLogger.shared().log(Level.WARNING, "Scheduler unavailable, auto-commit disabled");
             return;
         }
-        
-        ResilientScheduler scheduler = new ResilientScheduler(dispatcher);
-        autoCommitTask = scheduler.scheduleAtFixedRate(
-                ExecutionThreadType.VIRTUAL,
-                this::commit,
-                DEFAULT_AUTO_COMMIT_INTERVAL_MS,
-                DEFAULT_AUTO_COMMIT_INTERVAL_MS
-        );
-        
-        OphanimLogger.shared().log(Level.INFO, "Auto-commit enabled with " 
+
+        Duration interval = Duration.ofMillis(DEFAULT_AUTO_COMMIT_INTERVAL_MS);
+        autoCommitTask = scheduler.scheduleVirtualAtFixedRate(interval, interval, this::commit);
+
+        OphanimLogger.shared().log(Level.INFO, "Auto-commit enabled with "
                 + DEFAULT_AUTO_COMMIT_INTERVAL_MS + "ms interval");
     }
     

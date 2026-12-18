@@ -1,17 +1,19 @@
 package me.stella.common.bootstrap;
 
+import org.junit.jupiter.api.Test;
+
 import java.util.List;
 
-public final class DynamicAttachmentGuardSmokeTest {
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
-    private DynamicAttachmentGuardSmokeTest() {
-    }
+class DynamicAttachmentGuardSmokeTest {
 
-    public static void main(String[] args) {
-        DynamicAttachmentGuard.ensureReady(
+    @Test
+    void ensureReadyAcceptsValidConfiguration() {
+        assertDoesNotThrow(() -> DynamicAttachmentGuard.ensureReady(
                 21,
                 "true",
                 List.of("-XX:+EnableDynamicAgentLoading")
-        );
+        ));
     }
 }

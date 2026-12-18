@@ -1,9 +1,9 @@
 name: Ophanim
 main: me.stella.bukkit.OphanimBukkit
 version: 2026.05
+api-version: '1.21'
 load: STARTUP
+softdepend: [spark]
 authors:
   - StellarSeal_
-libraries:
-  - io.netty:netty-all:4.1.117.Final
 description: Bukkit binder for project - Ophanim

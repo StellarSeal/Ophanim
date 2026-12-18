@@ -3,29 +3,18 @@ package me.stella.common.injectors.weave.transform;
 import me.stella.common.injectors.weave.annotation.ForkStaticAllowed;
 import me.stella.common.injectors.weave.annotation.OverwriteForkMember;
 import me.stella.common.injectors.weave.model.PatchDefinition;
-import me.stella.common.injectors.weave.runtime.OphanimProbeRegistry;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.MethodRemapper;
 import org.objectweb.asm.commons.Remapper;
-import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
-import org.objectweb.asm.tree.InsnList;
-import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
-import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Iterator;
 
 public final class ClassForkTransformer {
-
-    private static final String PROBE_ASSIGN_OWNER = Type.getInternalName(OphanimProbeRegistry.class);
-    private static final String PROBE_ASSIGN_NAME = "assignProbeId";
-    private static final String PROBE_ASSIGN_DESC = "(Ljava/lang/Object;)V";
 
     public boolean apply(PatchDefinition patch, ClassNode target, TransformDiagnostics diagnostics) throws TransformFailure {
         if (WeaveMarkers.hasMarker(target, patch.id())) {
@@ -35,14 +24,10 @@ public final class ClassForkTransformer {
 
         ClassNode patchNode = readPatchNode(patch.patchClass());
         boolean changed = false;
-        boolean hasProbeField = false;
 
         for (FieldNode field : patchNode.fields) {
             if (copyField(patch, patchNode, target, field, diagnostics)) {
                 changed = true;
-            }
-            if (OphanimProbeRegistry.PROBE_ID_FIELD.equals(field.name) && "I".equals(field.desc)) {
-                hasProbeField = true;
             }
         }
 
@@ -50,10 +35,6 @@ public final class ClassForkTransformer {
             if (copyMethod(patch, patchNode, target, method, diagnostics)) {
                 changed = true;
             }
-        }
-
-        if (hasProbeField && injectProbeAssignment(target, diagnostics, patch.id())) {
-            changed = true;
         }
 
         if (changed) {
@@ -140,50 +121,6 @@ public final class ClassForkTransformer {
         target.methods.add(copied);
         diagnostics.add(patch.id(), "added method " + target.name + "." + method.name + method.desc);
         return true;
-    }
-
-    private boolean injectProbeAssignment(ClassNode target, TransformDiagnostics diagnostics, String patchId) {
-        boolean changed = false;
-        for (MethodNode method : target.methods) {
-            if (!"<init>".equals(method.name) || hasProbeAssignment(method)) {
-                continue;
-            }
-            for (AbstractInsnNode instruction = method.instructions.getFirst();
-                 instruction != null;
-                 instruction = instruction.getNext()) {
-                if (instruction.getOpcode() == Opcodes.RETURN) {
-                    InsnList assignment = new InsnList();
-                    assignment.add(new VarInsnNode(Opcodes.ALOAD, 0));
-                    assignment.add(new MethodInsnNode(
-                            Opcodes.INVOKESTATIC,
-                            PROBE_ASSIGN_OWNER,
-                            PROBE_ASSIGN_NAME,
-                            PROBE_ASSIGN_DESC,
-                            false
-                    ));
-                    method.instructions.insertBefore(instruction, assignment);
-                    changed = true;
-                }
-            }
-        }
-        if (changed) {
-            diagnostics.add(patchId, "added constructor probe id assignment to " + target.name);
-        }
-        return changed;
-    }
-
-    private boolean hasProbeAssignment(MethodNode method) {
-        for (AbstractInsnNode instruction = method.instructions.getFirst();
-             instruction != null;
-             instruction = instruction.getNext()) {
-            if (instruction instanceof MethodInsnNode methodInsn
-                    && PROBE_ASSIGN_OWNER.equals(methodInsn.owner)
-                    && PROBE_ASSIGN_NAME.equals(methodInsn.name)
-                    && PROBE_ASSIGN_DESC.equals(methodInsn.desc)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private FieldNode findField(ClassNode target, String name) {

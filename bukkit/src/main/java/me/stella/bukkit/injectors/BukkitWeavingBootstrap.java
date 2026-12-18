@@ -1,7 +1,7 @@
 package me.stella.bukkit.injectors;
 
-import me.stella.bukkit.injectors.patch.RegisteredListenerProbeFork;
-import me.stella.bukkit.injectors.patch.SimplePluginManagerCallEventInjection;
+import me.stella.bukkit.injectors.patch.RegisteredListenerSemanticFork;
+import me.stella.bukkit.injectors.patch.SimplePluginManagerCallEventSemanticInjection;
 import me.stella.bukkit.injectors.recognizer.BukkitPluginManagerRecognizer;
 import me.stella.common.bootstrap.lifecycle.PlatformLifecycleBootstrap;
 import me.stella.common.bootstrap.lifecycle.PlatformLifecycleInvoker;
@@ -19,8 +19,8 @@ public final class BukkitWeavingBootstrap {
     public static void enable(JavaPlugin plugin) throws Exception {
         initializeLifecycleFallback(plugin);
         PatchRegistry registry = PatchRegistry.of(
-                RegisteredListenerProbeFork.class,
-                SimplePluginManagerCallEventInjection.class
+                RegisteredListenerSemanticFork.class,
+                SimplePluginManagerCallEventSemanticInjection.class
         );
         OphanimWeaveBootstrap bootstrap = OphanimWeaveBootstrap.SELF.provide(OphanimWeaveBootstrap::new);
         boolean enabled = bootstrap.enable(registry, List.of(new BukkitPluginManagerRecognizer()));

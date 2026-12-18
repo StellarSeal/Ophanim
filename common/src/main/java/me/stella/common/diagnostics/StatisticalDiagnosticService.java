@@ -6,16 +6,11 @@ import me.stella.common.monitors.AbstractRecorder;
 import me.stella.common.monitors.MonitorType;
 import me.stella.common.monitors.SemanticMetricKey;
 import me.stella.common.monitors.TypeBasedRecorder;
-import me.stella.common.scheduler.ExecutionThreadType;
 import me.stella.common.scheduler.ResilientScheduler;
-import me.stella.common.scheduler.TaskDispatcher;
-import me.stella.common.scheduler.TaskHandle;
 import me.stella.common.utility.MutableReference;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.List;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
@@ -43,7 +38,7 @@ public final class StatisticalDiagnosticService implements AutoCloseable {
     
     private final DiagnosticSettings settings;
     private final Map<SemanticMetricKey, DiagnosticMetricSnapshot> latestSnapshots;
-    private volatile TaskHandle<?> snapshotTask;
+    private volatile ResilientScheduler.TaskHandle<?> snapshotTask;
     private volatile boolean closed;
     
     public StatisticalDiagnosticService(DiagnosticSettings settings) {
@@ -52,26 +47,19 @@ public final class StatisticalDiagnosticService implements AutoCloseable {
         this.closed = false;
     }
     
-    public void start() {
+    public void start(ResilientScheduler scheduler) {
         if (closed) {
             throw new IllegalStateException("Service already closed");
         }
-        
-        TaskDispatcher dispatcher = TaskDispatcher.SELF.get();
-        if (dispatcher == null) {
-            OphanimLogger.shared().log(Level.WARNING, "TaskDispatcher unavailable, diagnostic service cannot start");
+        if (scheduler == null) {
+            OphanimLogger.shared().log(Level.WARNING, "Scheduler unavailable, diagnostic service cannot start");
             return;
         }
-        
-        ResilientScheduler scheduler = new ResilientScheduler(dispatcher);
-        snapshotTask = scheduler.scheduleAtFixedRate(
-                ExecutionThreadType.VIRTUAL,
-                this::computeSnapshot,
-                settings.snapshotIntervalMillis(),
-                settings.snapshotIntervalMillis()
-        );
-        
-        OphanimLogger.shared().log(Level.INFO, "Statistical diagnostic service started with " 
+
+        Duration interval = Duration.ofMillis(settings.snapshotIntervalMillis());
+        snapshotTask = scheduler.scheduleVirtualAtFixedRate(interval, interval, this::computeSnapshot);
+
+        OphanimLogger.shared().log(Level.INFO, "Statistical diagnostic service started with "
                 + settings.snapshotIntervalMillis() + "ms interval");
     }
     
@@ -102,14 +90,12 @@ public final class StatisticalDiagnosticService implements AutoCloseable {
             }
             
             long droppedFrames = typedRecorder.getDroppedFrames();
-            Map<SemanticMetricKey, TypeBasedRecorder.StatisticsWindow> windows = typedRecorder.snapshotSemanticWindows();
+            Map<SemanticMetricKey, long[]> windows = typedRecorder.snapshotSemanticSamples();
             long computedAt = System.currentTimeMillis();
             
-            for (Map.Entry<SemanticMetricKey, TypeBasedRecorder.StatisticsWindow> entry : windows.entrySet()) {
+            for (Map.Entry<SemanticMetricKey, long[]> entry : windows.entrySet()) {
                 SemanticMetricKey key = entry.getKey();
-                TypeBasedRecorder.StatisticsWindow window = entry.getValue();
-                
-                DiagnosticMetricSnapshot metric = computeMetrics(key, window, droppedFrames, computedAt);
+                DiagnosticMetricSnapshot metric = computeMetrics(key, entry.getValue(), droppedFrames, computedAt);
                 latestSnapshots.put(key, metric);
             }
         } catch (Exception e) {
@@ -119,30 +105,31 @@ public final class StatisticalDiagnosticService implements AutoCloseable {
     
     private DiagnosticMetricSnapshot computeMetrics(
             SemanticMetricKey key,
-            TypeBasedRecorder.StatisticsWindow window,
+            long[] samples,
             long droppedFrames,
             long computedAt
     ) {
-        Collection<Long> samples = window.asCollection();
-        if (samples.isEmpty()) {
+        if (samples.length == 0) {
             return new DiagnosticMetricSnapshot(
                     key, 0, 0, 0, 0.0, 0, 0, 0, droppedFrames, computedAt
             );
         }
         
-        long count = samples.size();
+        long count = samples.length;
         long min = Long.MAX_VALUE;
         long max = Long.MIN_VALUE;
-        
-        for (Long sample : samples) {
+        double sum = 0.0D;
+
+        for (long sample : samples) {
             if (sample < min) min = sample;
             if (sample > max) max = sample;
+            sum += sample;
         }
-        
-        double mean = MonitorMath.mean(samples);
+
+        double mean = sum / count;
         long p95 = computeP95(samples);
         
-        double stddev = MonitorMath.standardDeviation(samples, mean);
+        double stddev = standardDeviation(samples, mean);
         SpikeStats spikes = computeSpikes(samples, mean, stddev);
         
         return new DiagnosticMetricSnapshot(
@@ -164,19 +151,31 @@ public final class StatisticalDiagnosticService implements AutoCloseable {
      * 
      * <p>rank = ceil(0.95 * n) - 1, clamped to [0, n-1]
      */
-    private long computeP95(Collection<Long> samples) {
-        if (samples.isEmpty()) {
+    private long computeP95(long[] samples) {
+        if (samples.length == 0) {
             return 0;
         }
-        
-        List<Long> sorted = new ArrayList<>(samples);
-        Collections.sort(sorted);
-        
-        int n = sorted.size();
+
+        long[] sorted = samples.clone();
+        Arrays.sort(sorted);
+
+        int n = sorted.length;
         int rank = (int) Math.ceil(0.95 * n) - 1;
         rank = Math.max(0, Math.min(rank, n - 1));
-        
-        return sorted.get(rank);
+
+        return sorted[rank];
+    }
+
+    private static double standardDeviation(long[] samples, double mean) {
+        if (samples.length < 2) {
+            return 0.0D;
+        }
+        double sumSquares = 0.0D;
+        for (long sample : samples) {
+            double delta = sample - mean;
+            sumSquares += delta * delta;
+        }
+        return Math.sqrt(sumSquares / (samples.length - 1));
     }
     
     /**
@@ -190,11 +189,11 @@ public final class StatisticalDiagnosticService implements AutoCloseable {
      *     <li>zScore(sample, mean, stddev) &gt;= spikeZScoreThreshold (default 3.0)</li>
      * </ul>
      */
-    private SpikeStats computeSpikes(Collection<Long> samples, double mean, double stddev) {
+    private SpikeStats computeSpikes(long[] samples, double mean, double stddev) {
         long spikeCount = 0;
         long lastSpike = 0;
         
-        for (Long sample : samples) {
+        for (long sample : samples) {
             if (MonitorMath.isOutlier(
                     sample,
                     mean,
@@ -215,16 +214,17 @@ public final class StatisticalDiagnosticService implements AutoCloseable {
         if (closed) {
             return;
         }
-        
-        closed = true;
-        
-        if (snapshotTask != null) {
-            snapshotTask.cancel();
+
+        ResilientScheduler.TaskHandle<?> task = snapshotTask;
+        if (task != null) {
+            task.cancel();
             snapshotTask = null;
         }
-        
-        // Final snapshot before shutdown
+
+        // Final snapshot before marking closed (computeSnapshot is a no-op once closed)
         computeSnapshot();
+
+        closed = true;
         
         OphanimLogger.shared().log(Level.INFO, "Statistical diagnostic service closed");
     }
