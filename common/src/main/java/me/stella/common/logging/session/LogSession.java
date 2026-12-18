@@ -35,6 +35,7 @@ public record LogSession(String sessionId, long startedAtMillis) {
     
     private static String generateRandomSuffix() {
         int random = ThreadLocalRandom.current().nextInt(0x1000000); // 24 bits
-        return String.format("%06x", random);
+        String hex = Integer.toHexString(random);
+        return "000000".substring(hex.length()) + hex;
     }
 }

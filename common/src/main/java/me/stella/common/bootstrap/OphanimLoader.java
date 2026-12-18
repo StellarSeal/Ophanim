@@ -9,6 +9,7 @@ import me.stella.common.utility.MutableReference;
 import me.stella.common.bootstrap.lifecycle.PlatformLifecycleBootstrap;
 
 import java.lang.reflect.Method;
+import java.util.logging.Handler;
 import java.util.logging.Level;
 
 @SuppressWarnings("unused")
@@ -38,7 +39,7 @@ public final class OphanimLoader {
         build(provider);
     }
 
-    private static synchronized void build(PlatformProvider provider) throws Exception {
+    static synchronized void build(PlatformProvider provider) throws Exception {
         OphanimPlatform platform = provider.create();
         if (platform == null) {
             throw new IllegalArgumentException("Platform provider returned null");
@@ -52,6 +53,10 @@ public final class OphanimLoader {
             throw new IllegalArgumentException("Platform provider returned no dispatcher");
         }
         OphanimLogger logger = LOGGER.provide(() -> OphanimLogger.shared("Ophanim-" + platform.version(), Level.INFO));
+        Handler handler = provider.logHandler();
+        if (handler != null) {
+            logger.replaceHandler(handler);
+        }
         PLATFORM.set(platform);
         new OphanimRuntime(platform, dispatcher, logger).start();
     }

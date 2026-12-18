@@ -5,6 +5,7 @@ import me.stella.common.platform.ServerPlatform;
 import me.stella.common.scheduler.TaskDispatcher;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -46,8 +47,11 @@ class OphanimRuntimeTest {
         }
     }
 
+    @TempDir
+    static Path dataDir;
+
     private static OphanimPlatform platform() {
-        return new OphanimPlatform(ServerPlatform.BUKKIT, "test", Path.of("target", "runtime-test"));
+        return new OphanimPlatform(ServerPlatform.BUKKIT, "test", dataDir);
     }
 
     private static OphanimRuntime runtime(FakeDispatcher dispatcher) {
@@ -73,7 +77,7 @@ class OphanimRuntimeTest {
         assertSame(dispatcher, TaskDispatcher.SELF.get());
         assertNotNull(runtime.capabilities());
         assertSame(dispatcher.scheduler(), runtime.scheduler());
-        assertEquals(Path.of("target", "runtime-test"), runtime.dataDirectory());
+        assertEquals(dataDir, runtime.dataDirectory());
 
         runtime.stop();
         runtime.stop();

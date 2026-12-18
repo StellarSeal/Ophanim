@@ -81,6 +81,10 @@ public class OphanimVelocity {
         }
     }
 
+    public Logger logger() {
+        return logger;
+    }
+
     public ProxyServer proxy() {
         return server;
     }

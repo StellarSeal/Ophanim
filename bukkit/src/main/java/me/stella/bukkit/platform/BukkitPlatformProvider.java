@@ -8,6 +8,9 @@ import me.stella.bukkit.dispatcher.BukkitTaskDispatcher;
 import me.stella.common.scheduler.TaskDispatcher;
 import org.bukkit.Bukkit;
 
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+
 public class BukkitPlatformProvider implements PlatformProvider {
 
     @Override
@@ -19,5 +22,23 @@ public class BukkitPlatformProvider implements PlatformProvider {
     @Override
     public TaskDispatcher dispatcher() {
         return new BukkitTaskDispatcher();
+    }
+
+    @Override
+    public Handler logHandler() {
+        return new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                OphanimBukkit.get().getLogger().log(record);
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
     }
 }

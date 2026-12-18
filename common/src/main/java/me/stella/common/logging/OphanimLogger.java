@@ -77,6 +77,13 @@ public class OphanimLogger extends Logger {
         addHandler(handler);
     }
 
+    /** Replaces every handler (including the default console handler) with {@code handler}. */
+    public void replaceHandler(Handler handler) {
+        Objects.requireNonNull(handler, "handler");
+        shutdownHandlers();
+        addHandler(handler);
+    }
+
     private void shutdownHandlers() {
         for (Handler handler : getHandlers()) {
             removeHandler(handler);

@@ -1,10 +1,14 @@
 package me.stella.common.bootstrap;
 
+import me.stella.common.diagnostics.DiagnosticSettings;
+import me.stella.common.diagnostics.StatisticalDiagnosticService;
+import me.stella.common.logging.session.SessionLogManager;
 import me.stella.common.platform.OphanimPlatform;
 import me.stella.common.scheduler.ResilientScheduler;
 import me.stella.common.scheduler.TaskDispatcher;
 import me.stella.common.utility.MutableReference;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +48,9 @@ public final class OphanimRuntime {
         this.platform = Objects.requireNonNull(platform, "platform");
         this.dispatcher = Objects.requireNonNull(dispatcher, "dispatcher");
         this.logger = Objects.requireNonNull(logger, "logger");
+        // Order matters: stopped in reverse, so diagnostics log their final snapshot before the session log closes.
+        services.add(new SessionLogService());
+        services.add(new DiagnosticsService());
     }
 
     public synchronized void start() {
@@ -80,9 +87,6 @@ public final class OphanimRuntime {
         }
     }
 
-    // Extension point (WP-C): register SessionLogManager and StatisticalDiagnosticService
-    // here in order, e.g. services.add(new SessionLogService()). They receive this runtime in
-    // start() and obtain scheduler()/dataDirectory() from it. stopServices() stops in reverse order.
     private void startServices() {
         for (Service service : services) {
             try {
@@ -104,6 +108,65 @@ public final class OphanimRuntime {
             }
         }
         startedServices.clear();
+    }
+
+    /** Opens the session log; a failure (for example a read-only disk) only disables session logs. */
+    private static final class SessionLogService implements Service {
+        private SessionLogManager manager;
+
+        @Override
+        public void start(OphanimRuntime runtime) {
+            OphanimPlatform platform = runtime.platform();
+            try {
+                manager = new SessionLogManager(runtime.dataDirectory(), platform.platform().name(),
+                        platform.version(), runtime.capabilities().toLogLine());
+            } catch (IOException | RuntimeException e) {
+                runtime.logger().log(Level.WARNING,
+                        "Session logging disabled: cannot create session log under " + runtime.dataDirectory(), e);
+                return;
+            }
+            manager.startAutoCommit(runtime.scheduler());
+            SessionLogManager.SELF.set(manager);
+        }
+
+        @Override
+        public void stop() {
+            SessionLogManager stopping = manager;
+            manager = null;
+            if (stopping == null) {
+                return;
+            }
+            if (SessionLogManager.SELF.get() == stopping) {
+                SessionLogManager.SELF.clear();
+            }
+            stopping.close();
+        }
+    }
+
+    private static final class DiagnosticsService implements Service {
+        private StatisticalDiagnosticService diagnostics;
+
+        @Override
+        public void start(OphanimRuntime runtime) {
+            SessionLogManager sessionLog = SessionLogManager.SELF.get();
+            diagnostics = new StatisticalDiagnosticService(DiagnosticSettings.DEFAULT,
+                    sessionLog == null ? null : sessionLog::logDiagnostics);
+            diagnostics.start(runtime.scheduler());
+            StatisticalDiagnosticService.SELF.set(diagnostics);
+        }
+
+        @Override
+        public void stop() {
+            StatisticalDiagnosticService stopping = diagnostics;
+            diagnostics = null;
+            if (stopping == null) {
+                return;
+            }
+            if (StatisticalDiagnosticService.SELF.get() == stopping) {
+                StatisticalDiagnosticService.SELF.clear();
+            }
+            stopping.close();
+        }
     }
 
     public State state() {

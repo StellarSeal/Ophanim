@@ -11,8 +11,10 @@ import me.stella.common.utility.MutableReference;
 
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 
 /**
@@ -38,10 +40,20 @@ public final class StatisticalDiagnosticService implements AutoCloseable {
     
     private final DiagnosticSettings settings;
     private final Map<SemanticMetricKey, DiagnosticMetricSnapshot> latestSnapshots;
+    private final Consumer<Map<SemanticMetricKey, DiagnosticMetricSnapshot>> sink;
     private volatile ResilientScheduler.TaskHandle<?> snapshotTask;
     private volatile boolean closed;
     
     public StatisticalDiagnosticService(DiagnosticSettings settings) {
+        this(settings, null);
+    }
+
+    /**
+     * @param sink receives the snapshots computed by each run (never empty), on the computing thread
+     */
+    public StatisticalDiagnosticService(DiagnosticSettings settings,
+                                        Consumer<Map<SemanticMetricKey, DiagnosticMetricSnapshot>> sink) {
+        this.sink = sink;
         this.settings = settings != null ? settings : DiagnosticSettings.DEFAULT;
         this.latestSnapshots = new ConcurrentHashMap<>();
         this.closed = false;
@@ -93,10 +105,15 @@ public final class StatisticalDiagnosticService implements AutoCloseable {
             Map<SemanticMetricKey, long[]> windows = typedRecorder.snapshotSemanticSamples();
             long computedAt = System.currentTimeMillis();
             
+            Map<SemanticMetricKey, DiagnosticMetricSnapshot> computed = new HashMap<>();
             for (Map.Entry<SemanticMetricKey, long[]> entry : windows.entrySet()) {
                 SemanticMetricKey key = entry.getKey();
                 DiagnosticMetricSnapshot metric = computeMetrics(key, entry.getValue(), droppedFrames, computedAt);
                 latestSnapshots.put(key, metric);
+                computed.put(key, metric);
+            }
+            if (sink != null && !computed.isEmpty()) {
+                sink.accept(computed);
             }
         } catch (Exception e) {
             OphanimLogger.shared().log(Level.WARNING, "Diagnostic snapshot computation failed", e);
