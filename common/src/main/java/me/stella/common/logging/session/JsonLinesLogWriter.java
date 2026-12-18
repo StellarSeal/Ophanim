@@ -1,8 +1,6 @@
 package me.stella.common.logging.session;
 
-import me.stella.common.diagnostics.DiagnosticMetricSnapshot;
 import me.stella.common.logging.OphanimLogger;
-import me.stella.common.monitors.SemanticTelemetryFrame;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -53,37 +51,9 @@ public final class JsonLinesLogWriter implements AutoCloseable {
         this.writerThread.start();
     }
 
-    public void writeTelemetry(SemanticTelemetryFrame frame) {
-        enqueue(JsonEncoder.object()
-                .field("type", "telemetry")
-                .field("monitor", frame.monitorType().name())
-                .field("eventClass", frame.eventClassName())
-                .field("listenerClass", frame.listenerClassName())
-                .field("executorClass", frame.executorClassName())
-                .field("plugin", frame.pluginName())
-                .field("durationNanos", frame.durationNanos())
-                .field("observedAtNanos", frame.observedAtNanos())
-                .build());
-    }
-
-    public void writeDiagnostic(DiagnosticMetricSnapshot snapshot) {
-        enqueue(JsonEncoder.object()
-                .field("type", "diagnostic")
-                .field("monitor", snapshot.key().monitorType().name())
-                .field("eventClass", snapshot.key().primary())
-                .field("listenerClass", snapshot.key().secondary())
-                .field("executorClass", snapshot.key().tertiary())
-                .field("plugin", snapshot.key().quaternary())
-                .field("count", snapshot.count())
-                .field("minNanos", snapshot.minNanos())
-                .field("maxNanos", snapshot.maxNanos())
-                .field("meanNanos", snapshot.meanNanos())
-                .field("p95Nanos", snapshot.p95Nanos())
-                .field("spikeCount", snapshot.spikeCount())
-                .field("lastSpikeNanos", snapshot.lastSpikeNanos())
-                .field("droppedFrames", snapshot.droppedFrames())
-                .field("computedAtMillis", snapshot.computedAtMillis())
-                .build());
+    /** Enqueues one pre-encoded JSON object (no newline). Never blocks; counts a drop if the queue is full. */
+    public void writeLine(String json) {
+        enqueue(json);
     }
 
     public void writeSessionStart(String sessionId, long startedAtMillis, String platform, String version,

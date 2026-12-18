@@ -29,6 +29,10 @@ final class EngineTestSupport {
             }
         }
 
+        java.util.concurrent.CompletableFuture<Void> submit(Runnable r) {
+            return java.util.concurrent.CompletableFuture.runAsync(r, exec);
+        }
+
         void run(Runnable r) {
             try {
                 exec.submit(r).get(30, TimeUnit.SECONDS);

@@ -5,7 +5,6 @@ package me.stella.common.logging.session;
  */
 public enum LogType {
     SESSION_METADATA("metadata"),
-    TELEMETRY("telemetry"),
     DIAGNOSTICS("diagnostics"),
     LIFECYCLE("lifecycle");
     

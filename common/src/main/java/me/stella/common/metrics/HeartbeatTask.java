@@ -18,6 +18,7 @@ public final class HeartbeatTask implements Runnable {
     private final TaskDispatcher dispatcher;
     private final BooleanSupplier tickSourceActive;
     private final AtomicBoolean outstanding = new AtomicBoolean();
+    private volatile boolean stopped;
 
     public HeartbeatTask(MetricEngine engine, TaskDispatcher dispatcher, BooleanSupplier tickSourceActive) {
         this.engine = Objects.requireNonNull(engine, "engine");
@@ -27,11 +28,11 @@ public final class HeartbeatTask implements Runnable {
 
     @Override
     public void run() {
-        if (tickSourceActive.getAsBoolean() || !outstanding.compareAndSet(false, true)) {
+        if (stopped || tickSourceActive.getAsBoolean() || !outstanding.compareAndSet(false, true)) {
             return;
         }
         try {
-            CompletableFuture<Void> status = dispatcher.runTaskSync(engine::onHeartbeat);
+            CompletableFuture<Void> status = dispatcher.runTaskSync(this::beat);
             if (status == null) {
                 outstanding.set(false);
             } else {
@@ -42,6 +43,21 @@ public final class HeartbeatTask implements Runnable {
             outstanding.set(false);
             throw t;
         }
+    }
+
+    private void beat() {
+        // A task queued before stop() may run after the engine's final flush; it must not touch the engine then.
+        if (!stopped) {
+            engine.onHeartbeat();
+        }
+    }
+
+    /**
+     * Permanently disables the task. Call it before submitting the engine's {@code flushOnStop} to the server thread:
+     * any heartbeat that runs after the flush then sees the flag and does nothing.
+     */
+    public void stop() {
+        stopped = true;
     }
 
     /** True while a submitted sync task has not completed. */

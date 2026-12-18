@@ -1,8 +1,6 @@
 package me.stella.common.logging.session;
 
-import me.stella.common.diagnostics.DiagnosticMetricSnapshot;
 import me.stella.common.logging.OphanimLogger;
-import me.stella.common.monitors.SemanticTelemetryFrame;
 import me.stella.common.scheduler.ResilientScheduler;
 import me.stella.common.utility.MutableReference;
 
@@ -18,20 +16,18 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
 
 /**
- * Session-based diagnostic and telemetry log manager.
+ * Session-based diagnostic log manager.
  *
- * <p>Creates one directory per session and manages JSON Lines writers for metadata, telemetry and
+ * <p>Creates one directory per session and manages JSON Lines writers for metadata and
  * diagnostics. Layout:
  * <pre>
  * &lt;dataDirectory&gt;/sessions/&lt;session-id&gt;/
  *   metadata.jsonl
- *   telemetry.jsonl
  *   diagnostics.jsonl
  * </pre>
  * On creation, old sessions are pruned: only the newest {@value #MAX_SESSIONS} are kept and the oldest
@@ -49,7 +45,6 @@ public final class SessionLogManager implements AutoCloseable {
     private final LogSession session;
     private final Path sessionDirectory;
     private final JsonLinesLogWriter metadataWriter;
-    private final JsonLinesLogWriter telemetryWriter;
     private final JsonLinesLogWriter diagnosticsWriter;
     private final AtomicBoolean closed;
     private volatile ResilientScheduler.TaskHandle<?> autoCommitTask;
@@ -68,20 +63,16 @@ public final class SessionLogManager implements AutoCloseable {
         Files.createDirectories(sessionDirectory);
 
         JsonLinesLogWriter metadata = null;
-        JsonLinesLogWriter telemetry = null;
         JsonLinesLogWriter diagnostics = null;
         try {
             metadata = new JsonLinesLogWriter(sessionDirectory.resolve("metadata.jsonl"));
-            telemetry = new JsonLinesLogWriter(sessionDirectory.resolve("telemetry.jsonl"));
             diagnostics = new JsonLinesLogWriter(sessionDirectory.resolve("diagnostics.jsonl"));
         } catch (IOException | RuntimeException e) {
             closeQuietly(metadata);
-            closeQuietly(telemetry);
             closeQuietly(diagnostics);
             throw e;
         }
         this.metadataWriter = metadata;
-        this.telemetryWriter = telemetry;
         this.diagnosticsWriter = diagnostics;
 
         metadataWriter.writeSessionStart(
@@ -209,38 +200,14 @@ public final class SessionLogManager implements AutoCloseable {
                 + DEFAULT_AUTO_COMMIT_INTERVAL_MS + "ms interval");
     }
     
-    /**
-     * Log a telemetry frame.
-     */
-    public void logTelemetry(SemanticTelemetryFrame frame) {
+    /** Appends one pre-encoded JSON object to {@code diagnostics.jsonl}. Never blocks; drops are counted by the writer. */
+    public void logDiagnosticLine(String json) {
         if (closed.get()) {
             return;
         }
-        telemetryWriter.writeTelemetry(frame);
+        diagnosticsWriter.writeLine(json);
     }
-    
-    /**
-     * Log a diagnostic snapshot.
-     */
-    public void logDiagnostic(DiagnosticMetricSnapshot snapshot) {
-        if (closed.get()) {
-            return;
-        }
-        diagnosticsWriter.writeDiagnostic(snapshot);
-    }
-    
-    /**
-     * Log multiple diagnostic snapshots.
-     */
-    public void logDiagnostics(Map<?, DiagnosticMetricSnapshot> snapshots) {
-        if (closed.get()) {
-            return;
-        }
-        for (DiagnosticMetricSnapshot snapshot : snapshots.values()) {
-            diagnosticsWriter.writeDiagnostic(snapshot);
-        }
-    }
-    
+
     /**
      * Commit all pending writes to disk.
      */
@@ -250,7 +217,6 @@ public final class SessionLogManager implements AutoCloseable {
         }
         
         metadataWriter.commit();
-        telemetryWriter.commit();
         diagnosticsWriter.commit();
     }
     
@@ -281,7 +247,6 @@ public final class SessionLogManager implements AutoCloseable {
         // Close all writers
         try {
             metadataWriter.close();
-            telemetryWriter.close();
             diagnosticsWriter.close();
         } catch (Exception e) {
             OphanimLogger.shared().log(Level.WARNING, "Failed to close log writers", e);

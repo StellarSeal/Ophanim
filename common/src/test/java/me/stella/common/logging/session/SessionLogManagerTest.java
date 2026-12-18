@@ -51,7 +51,7 @@ class SessionLogManagerTest {
         Map<String, Object> end = StrictJson.parseObject(lines.get(1));
         assertEquals("session_end", end.get("type"));
         assertEquals("shutdown", end.get("reason"));
-        assertTrue(Files.exists(sessionDir.resolve("telemetry.jsonl")));
+        assertFalse(Files.exists(sessionDir.resolve("telemetry.jsonl")));
         assertTrue(Files.exists(sessionDir.resolve("diagnostics.jsonl")));
     }
 

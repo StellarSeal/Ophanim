@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Strict RFC 8259 parser for tests. Throws IllegalArgumentException on any invalid input. */
-final class StrictJson {
+public final class StrictJson {
 
     private final String text;
     private int pos;
@@ -15,7 +15,7 @@ final class StrictJson {
         this.text = text;
     }
 
-    static Object parse(String text) {
+    public static Object parse(String text) {
         StrictJson parser = new StrictJson(text);
         parser.skipWs();
         Object value = parser.value();
@@ -27,7 +27,7 @@ final class StrictJson {
     }
 
     @SuppressWarnings("unchecked")
-    static Map<String, Object> parseObject(String text) {
+    public static Map<String, Object> parseObject(String text) {
         return (Map<String, Object>) parse(text);
     }
 

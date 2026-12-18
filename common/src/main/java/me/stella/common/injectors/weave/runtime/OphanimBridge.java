@@ -1,17 +1,12 @@
 package me.stella.common.injectors.weave.runtime;
 
-import me.stella.common.monitors.AbstractRecorder;
-import me.stella.common.monitors.MonitorType;
-
 public final class OphanimBridge {
-
-    private static volatile AbstractRecorder listenerRecorder;
 
     private OphanimBridge() {
     }
 
     public static void initialize() {
-        listenerRecorder = AbstractRecorder.getRecorder(MonitorType.LISTENERS);
+        // Deep Mode is off in v1: there is no sink yet (Phase 3 adds the bootstrap-visible one), so emits are no-ops.
     }
 
     public static boolean isRecording() {
@@ -58,14 +53,6 @@ public final class OphanimBridge {
         if (!WeaveRuntimeFlags.recording()) {
             return;
         }
-        
-        AbstractRecorder recorder = AbstractRecorder.peekRecorder(MonitorType.LISTENERS);
-        if (recorder != listenerRecorder) {
-            listenerRecorder = recorder;
-        }
-        
-        if (recorder != null && durationNanos >= 0L) {
-            recorder.recordListener(eventClassName, listenerClassName, executorClassName, pluginName, durationNanos);
-        }
+        // No-op sink until Deep Mode (Phase 3).
     }
 }
