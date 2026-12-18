@@ -16,6 +16,17 @@ Treat source code as the authority. The skills are distilled operational guidanc
 
 Legacy `probeId` guidance may appear only in migration notes or historical references; it is deprecated and is not the canonical telemetry identity model.
 
+## Branch Policy
+
+- `dev` is the default branch for active development. Base all work on `dev`, target pull requests at `dev`, and push work-in-progress there or to topic branches cut from `dev`.
+- `master` holds verified builds only. It changes only by promoting `dev` after verification. Never commit directly to `master` or push unverified work to it.
+- Verification before promoting `dev` to `master`:
+  - `mvn test` passes across the reactor.
+  - `mvn -pl bukkit -am package` and `mvn -pl velocity -am package` succeed.
+  - A live smoke run passes: the plugin enables and disables cleanly on the reference Paper server without JVM attach flags.
+- Do not rewrite history that has already been pushed unless the user asks.
+- This policy overrides any branch guidance in `.agents/skills`.
+
 For every source edit:
 
 1. Read the relevant skill before planning or changing code.
