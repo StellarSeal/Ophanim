@@ -63,25 +63,40 @@ public final class MetricRegistry {
         }
         this.cap = cap;
         this.maxOverflowSlots = maxOverflowSlots;
-        this.globalOverflow = new MetricSlot(0, new ComponentId.TaskId("", OVERFLOW_CLASS, false), true);
+        this.globalOverflow = new MetricSlot(0, new ComponentId.TaskId("", OVERFLOW_CLASS, false), true, false);
         table.set(0, globalOverflow);
         size = 1;
     }
 
     public MetricSlot register(ComponentId id) {
+        return register(id, false);
+    }
+
+    /**
+     * As {@link #register(ComponentId)}. {@code asyncCapable} allocates the off-thread accumulators now, so the first
+     * off-thread record allocates nothing; otherwise they are created lazily by one CAS. Asking for it on an existing
+     * slot allocates them for that slot.
+     */
+    public MetricSlot register(ComponentId id, boolean asyncCapable) {
         Objects.requireNonNull(id, "id");
         MetricSlot existing = live.get(id);
         if (existing != null && !existing.isTombstoned()) {
+            if (asyncCapable) {
+                existing.stripedOrCreate();
+            }
             return existing;
         }
         lock.lock();
         try {
             existing = live.get(id);
             if (existing != null && !existing.isTombstoned()) {
+                if (asyncCapable) {
+                    existing.stripedOrCreate();
+                }
                 return existing;
             }
             if (liveNormal < cap) {
-                MetricSlot slot = append(id, false);
+                MetricSlot slot = append(id, false, asyncCapable);
                 live.put(id, slot);
                 liveNormal++;
                 return slot;
@@ -123,7 +138,27 @@ public final class MetricRegistry {
         }
     }
 
-    /** Lock-free lookup by dense id; null if the id was never assigned. */
+    /**
+     * Drops the table entry of a tombstoned slot so {@link #get} returns null and the slot becomes collectable once
+     * its holders let go. The slot's own arrays are untouched. Returns false if the entry was already gone; throws for
+     * a slot that is not tombstoned. The id is never reused.
+     */
+    public boolean release(MetricSlot slot) {
+        Objects.requireNonNull(slot, "slot");
+        if (!slot.isTombstoned()) {
+            throw new IllegalStateException("only tombstoned slots can be released: " + slot);
+        }
+        lock.lock();
+        try {
+            AtomicReferenceArray<MetricSlot> t = table;
+            int id = slot.id();
+            return id < size && t.compareAndSet(id, slot, null);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Lock-free lookup by dense id; null if the id was never assigned or the slot was released. */
     public MetricSlot get(int id) {
         if (id < 0 || id >= size) {
             return null;
@@ -165,12 +200,12 @@ public final class MetricRegistry {
         if (pluginOverflow.size() >= maxOverflowSlots) {
             return globalOverflow;
         }
-        slot = append(new ComponentId.TaskId(plugin, OVERFLOW_CLASS, false), true);
+        slot = append(new ComponentId.TaskId(plugin, OVERFLOW_CLASS, false), true, false);
         pluginOverflow.put(plugin, slot);
         return slot;
     }
 
-    private MetricSlot append(ComponentId id, boolean overflow) {
+    private MetricSlot append(ComponentId id, boolean overflow, boolean asyncCapable) {
         int next = size;
         AtomicReferenceArray<MetricSlot> t = table;
         if (next == t.length()) {
@@ -181,7 +216,7 @@ public final class MetricRegistry {
             table = bigger;
             t = bigger;
         }
-        MetricSlot slot = new MetricSlot(next, id, overflow);
+        MetricSlot slot = new MetricSlot(next, id, overflow, asyncCapable);
         t.set(next, slot);
         size = next + 1;
         return slot;

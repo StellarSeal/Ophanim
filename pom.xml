@@ -26,6 +26,7 @@
         <asm.version>9.9.1</asm.version>
         <annotations.version>26.1.0</annotations.version>
         <junit.version>5.11.4</junit.version>
+        <ophanim.stress.seconds>2</ophanim.stress.seconds>
 
         <!-- Bukkit Dependencies -->
         <paper-api.version>1.21.4-R0.1-SNAPSHOT</paper-api.version>
@@ -135,6 +136,11 @@
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <version>${maven.surefire.plugin.version}</version>
+                    <configuration>
+                        <systemPropertyVariables>
+                            <ophanim.stress.seconds>${ophanim.stress.seconds}</ophanim.stress.seconds>
+                        </systemPropertyVariables>
+                    </configuration>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
