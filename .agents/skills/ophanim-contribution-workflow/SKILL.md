@@ -20,9 +20,7 @@ Before presenting work for review:
 
 ## Branches and commits
 
-No repo-local branch policy document is currently present. Follow the user's requested branch or commit convention when provided. Otherwise, keep work on the current branch and ask before creating release, stability, or long-lived branches.
-
-For Codex-created branches, use the local app default `codex/<short-topic>` unless the user asks for another prefix.
+Follow the Branch Policy in `AGENTS.md`: `dev` is active development, `master` holds verified builds only. Commit messages use `type: message` (for example `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `build:`). During a rewrite phase, executors do not commit or push unless told; the orchestrator makes atomic commits.
 
 Do not rewrite history, reset, or discard unowned changes unless the user explicitly asks.
 
@@ -34,7 +32,7 @@ When preparing PR text, include:
 - Why the change is needed.
 - Affected modules and hot paths.
 - Validation commands and results.
-- Any fallback behavior or dynamic attach limitations.
+- Any fallback behavior or Deep Mode (dynamic attach) limitations.
 - Any remaining risks or follow-up tests.
 
 For ASM or instrumentation changes, describe target selection, stack/local safety, failure behavior, and fallback behavior.
@@ -50,6 +48,6 @@ Choose validation by risk:
 - Bukkit-only change: run `mvn -pl bukkit -am package`.
 - Velocity-only change: run `mvn -pl velocity -am package`.
 - Cross-module runtime or weaving change: run `mvn test` or a broader Maven build that covers affected modules.
-- High-risk dynamic attach or ASM behavior: add or run targeted runtime/smoke validation when feasible, and clearly report what could not be exercised locally.
+- High-risk Deep Mode, dynamic attach, or ASM behavior: add or run targeted runtime/smoke validation when feasible, and clearly report what could not be exercised locally.
 
 If validation cannot run because of missing repositories, platform jars, Java 21, or JVM flags, report the exact blocker.

@@ -1,6 +1,6 @@
 ---
 name: ophanim-platform-bindings
-description: Ophanim guidance for Bukkit and Velocity modules, plugin metadata, platform providers, TaskDispatcher implementations, lifecycle annotations, dynamic attach fallback, platform weaving bootstraps, and adding future platform binders. Use before editing bukkit or velocity modules, platform lifecycle wiring, dispatchers, recognizers, patch registries, plugin.yml, or platform POMs.
+description: Ophanim guidance for Bukkit and Velocity modules, plugin metadata, platform providers, TaskDispatcher implementations, lifecycle annotations, platform lifecycle via PlatformLifecycleInvoker, platform weaving bootstraps, and adding future platform binders. Use before editing bukkit or velocity modules, platform lifecycle wiring, dispatchers, recognizers, patch registries, plugin.yml, or platform POMs.
 ---
 
 # Ophanim Platform Bindings
@@ -24,37 +24,19 @@ Important anchors:
 
 ## Lifecycle model
 
-Each platform entrypoint installs `PlatformLifecycleBootstrap` statically and marks lifecycle methods with:
+Per the v2 rewrite (D18): there is no agent attach at boot. Each platform entrypoint calls `PlatformLifecycleInvoker` directly for initialize and shutdown; there is no static `PlatformLifecycleBootstrap.install()`. Lifecycle methods may keep `@PlatformInitialize(provider = ...)` / `@PlatformShutdown` as metadata that the invoker reads.
 
-- `@PlatformInitialize(provider = ...)`
-- `@PlatformShutdown`
-
-Dynamic lifecycle advice is attempted through ByteBuddy. If dynamic attach is unavailable, platform weaving bootstraps call `PlatformLifecycleInvoker` as a fallback.
-
-Preserve both paths. Do not assume users always run with:
-
-```text
--Djdk.attach.allowAttachSelf=true
--XX:+EnableDynamicAgentLoading
-```
-
-`DynamicAttachmentGuard` is the source of truth for dynamic attach requirements.
+Do not require `-Djdk.attach.allowAttachSelf=true` or `-XX:+EnableDynamicAgentLoading`. `DynamicAttachmentGuard` is only a Deep-Mode capability probe (Deep Mode is off in v1), not the source of truth for lifecycle.
 
 ## Bukkit binding
 
 `OphanimBukkit` extends `JavaPlugin`, sets the static plugin reference in `onEnable()`, and delegates to `BukkitWeavingBootstrap`.
 
-`plugin.yml` is the Bukkit metadata source. Keep `load: STARTUP` unless the task explicitly changes boot timing.
+`plugin.yml` is the Bukkit metadata source. Keep `load: STARTUP`, `api-version: '1.21'`, and `softdepend: [spark]`; do not add a `libraries:` block (dependencies are shaded). The jar manifest carries `paperweight-mappings-namespace: mojang`.
 
-`BukkitWeavingBootstrap` currently registers:
+The Bukkit patch registry is empty in v1 (Deep Mode off). `BukkitWeavingBootstrap` / `BukkitPluginManagerRecognizer` are retained for Deep Mode re-enablement; the probe-era `RegisteredListenerProbeFork` and `SimplePluginManagerCallEventInjection` are removed. Forward note: the listener collector will use executor swap (plan §4.5.1), not bytecode weaving.
 
-- `RegisteredListenerProbeFork`
-- `SimplePluginManagerCallEventInjection`
-- `BukkitPluginManagerRecognizer`
-
-If weaving fails, `BukkitEventMonitorFallback.install(plugin)` is used. It is currently a low-precision placeholder warning; extend it cautiously if adding actual fallback monitoring.
-
-`BukkitTaskDispatcher` is annotated with `@Platform(platform = ServerPlatform.BUKKIT)` and uses the Bukkit scheduler for `SYNC` handoff. Keep common code free of direct Bukkit scheduler calls.
+`BukkitTaskDispatcher` is supplied by `BukkitPlatformProvider` and uses the Bukkit scheduler for `SYNC` handoff. Keep common code free of direct Bukkit scheduler calls.
 
 ## Velocity binding
 
@@ -62,19 +44,19 @@ If weaving fails, `BukkitEventMonitorFallback.install(plugin)` is used. It is cu
 
 `VelocityWeavingBootstrap` currently enables `PatchRegistry.empty()` with no recognizers. Add Velocity-specific patches and recognizers here when a Velocity instrumentation feature exists.
 
-`VelocityTaskDispatcher` is annotated with `@Platform(platform = ServerPlatform.VELOCITY)` and uses Velocity's scheduler for `SYNC` handoff.
+`VelocityTaskDispatcher` is supplied by `VelocityPlatformProvider` and uses Velocity's scheduler for `SYNC` handoff.
 
-## Platform providers and dispatcher lookup
+## Platform providers and dispatchers
 
 Every supported platform needs:
 
 - a `ServerPlatform` enum value
-- a `PlatformProvider` implementation returning `OphanimPlatform`
-- a concrete `TaskDispatcher` annotated with `@Platform`
-- a platform entrypoint that owns native lifecycle hooks
-- a weaving bootstrap that registers platform patches and fallback behavior
+- a `PlatformProvider` implementation returning `OphanimPlatform` and supplying the platform's `TaskDispatcher`
+- a concrete `TaskDispatcher`
+- a platform entrypoint that owns native lifecycle hooks and calls `PlatformLifecycleInvoker`
+- a weaving bootstrap that registers platform patches (may be empty)
 
-`TaskDispatcherLocator` scans the classpath with Guava `ClassPath` for concrete annotated dispatchers. If adding or moving dispatchers, preserve the annotation and no-arg constructor.
+There is no classpath scanning: `TaskDispatcherLocator` is removed. Do not reintroduce Guava `ClassPath` or annotation scanning for dispatcher lookup.
 
 ## Adding patches to platforms
 
@@ -86,7 +68,7 @@ When adding a platform patch:
 - Prefer exact targets when platform class names are stable.
 - Use smart recognizers only for implementation classes that vary by server fork or version.
 - Keep hot-path bridge calls static and fixed-arity, passing stable semantic string references and primitives.
-- Keep fallback behavior available when dynamic weaving is unavailable.
+- Patches are Deep-Mode only in v1; keep a non-weaving fallback available.
 
 ## Validation focus
 

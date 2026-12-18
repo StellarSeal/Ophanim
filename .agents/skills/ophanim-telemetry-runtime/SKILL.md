@@ -1,6 +1,6 @@
 ---
 name: ophanim-telemetry-runtime
-description: Ophanim guidance for telemetry runtime, semantic string attributes, MonitorType domains, AbstractRecorder, TypeBasedRecorder, ring buffers, semantic metadata snapshots, MonitorMath, TaskDispatcher, ResilientScheduler, logging, and hot-path data flow. Use before editing common monitors, runtime bridge code, scheduler code, logging, metrics, or telemetry aggregation.
+description: Ophanim guidance for telemetry runtime, semantic string attributes, MonitorType domains, the v2 MetricRegistry/slot-handle model, double-buffered and striped recorders, tick ledger, transitional AbstractRecorder/TypeBasedRecorder, semantic metadata snapshots, MonitorMath, TaskDispatcher, ResilientScheduler, logging, and hot-path data flow. Use before editing common monitors, runtime bridge code, scheduler code, logging, metrics, or telemetry aggregation.
 ---
 
 # Ophanim Telemetry Runtime
@@ -12,10 +12,9 @@ Read this skill before editing runtime telemetry, recorders, semantic identity, 
 Important anchors:
 
 - `common/src/main/java/me/stella/common/injectors/weave/runtime/OphanimBridge.java`
-- `common/src/main/java/me/stella/common/injectors/weave/runtime/OphanimProbeRegistry.java` only for legacy migration context
-- `common/src/main/java/me/stella/common/monitors/AbstractRecorder.java`
-- `common/src/main/java/me/stella/common/monitors/TypeBasedRecorder.java`
-- `common/src/main/java/me/stella/common/monitors/ProbeMetadata.java` only when migrating legacy metadata models
+- `common/src/main/java/me/stella/common/monitors/AbstractRecorder.java` (transitional)
+- `common/src/main/java/me/stella/common/monitors/TypeBasedRecorder.java` (transitional, replaced in Phase 1)
+- `docs/REWRITE_PLAN.md` §4.2-4.4 (target telemetry model; local, gitignored)
 - `common/src/main/java/me/stella/common/scheduler/TaskDispatcher.java`
 - `common/src/main/java/me/stella/common/scheduler/ResilientScheduler.java`
 - `common/src/main/java/me/stella/common/math/MonitorMath.java`
@@ -24,7 +23,7 @@ Important anchors:
 
 The canonical telemetry identity model is semantic string attributes, not runtime probe IDs.
 
-`probeId`, `ophanim$probeId`, `ProbeIdRegistry`, and `OphanimProbeRegistry.assignProbeId(...)` are legacy/deprecated mechanisms. Do not use them to determine listener, event, handler, executor, packet, command, scheduler, or operation identity in new recorder or instrumentation work.
+`probeId` and `ophanim$probeId` are removed legacy mechanisms (the registries are deleted in Phase 0). Do not use them to determine listener, event, handler, executor, packet, command, scheduler, or operation identity in new recorder or instrumentation work.
 
 Hot telemetry frames store stable string references plus primitive measurements. Use full string-form semantic names such as:
 
@@ -40,43 +39,25 @@ Hot telemetry frames store stable string references plus primitive measurements.
 
 When a semantic value is statically known, inject it as an `LDC` constant. When a value is runtime-only, bind it once into a stable field during construction, registration, bootstrap, or setup. Do not recompute semantic identity during each dispatch or recorder call.
 
-The recommended hot queue shape is parallel arrays:
+Target model (v2, plan §4.2-4.4; the plan is authoritative until Phase 1 lands):
 
-```text
-String[] eventQueue
-String[] handlerQueue
-String[] executorQueue
-String[] pluginQueue
-long[] durationQueue
-AtomicIntegerArray frameStates
-AtomicLong writeTail
-AtomicLong readHead
-```
+- `MetricRegistry` resolves semantic names to slot handles once, during setup; hot code carries slot handles, never names or lookups.
+- Server-thread path: a per-slot double buffer swapped with an ack protocol. No volatile writes and no CAS on the server-thread path.
+- Non-server threads: a striped async path, not shared with the server-thread buffers.
+- A tick ledger attributes samples to server ticks.
+- Thread classification uses the captured server thread (compare `Thread.currentThread()` to it); never `isPrimaryThread()`, never `ThreadLocal`.
 
-Add only the semantic string columns required by the `MonitorType`. Keep queue writes fixed-layout and avoid object payloads, boxed frames, maps, lists, arrays, varargs, serialization buffers, or diagnostic envelopes on the hot path.
+The parallel-string-array ring buffer (`TypeBasedRecorder`) is NOT the target design; do not copy or extend it.
 
 `OphanimBridge.emit(...)` routes timing data to `AbstractRecorder.peekRecorder(...)`. Preserve static, fixed-arity bridge methods so injected code can call them with `INVOKESTATIC`. List/Map attribute APIs may exist only for non-hot manual, fallback, diagnostic, or async paths unless the collections are immutable/preallocated and reused.
 
 ## Recorders and aggregation
 
-`AbstractRecorder` owns recorder lookup and semantic metadata/snapshot registries per `MonitorType`. It lazily initializes concrete recorders off the main path using `TaskDispatcher.SELF` and returns no-op fallback recorders while initialization is pending.
+`AbstractRecorder` owns recorder lookup and semantic metadata per `MonitorType`; it initializes concrete recorders off the main path via `TaskDispatcher.SELF` and returns no-op recorders while pending.
 
-`TypeBasedRecorder` owns semantic-attribute MPSC-style ring buffers:
+`TypeBasedRecorder` and its `StatisticsWindow` are transitional: they drop samples when full to protect the main thread (preserve that until replaced) and are replaced by the MetricRegistry recorders in Phase 1. Keep aggregation, snapshot building, logging, and network output off the main path.
 
-- `String[] eventQueue`
-- `String[] handlerQueue`
-- `String[] executorQueue`
-- `String[] pluginQueue`
-- `long[] durationQueue`
-- `AtomicIntegerArray frameStates`
-- `AtomicLong writeTail`
-- `AtomicLong readHead`
-
-When the queue is full, telemetry is dropped to protect the main thread. Preserve that behavior unless the user explicitly asks for lossless telemetry and accepts the performance tradeoff.
-
-The drain loop runs on a virtual thread and ingests samples into semantic-keyed `StatisticsWindow` instances. Keep aggregation, visualization, snapshot building, logging, and network output off the main path.
-
-`ProbeMetadata` is legacy naming. Prefer semantic metadata or snapshot models for asynchronous inspector, logging, or socket consumers. Register or bind metadata once during setup or off-thread; never derive class names on every event dispatch.
+Prefer semantic metadata or snapshot models for asynchronous inspector, logging, or socket consumers. Bind metadata once during setup or off-thread; never derive class names per event.
 
 ## Hot-path rules
 
@@ -91,6 +72,9 @@ On listener, packet, scheduler, or other runtime measurement paths:
 - Do not serialize JSON or binary payloads, format strings, or broadcast WebSocket frames.
 - Do not perform file I/O.
 - Do not traverse nested maps or do per-call semantic lookups.
+- Do not use volatile writes or CAS on the server-thread path.
+- Do not use `ThreadLocal`.
+- Do not classify threads with `isPrimaryThread()`; compare against the captured server thread.
 
 If a feature needs richer data, bind stable semantic strings before the hot path, emit fixed-arity string references and primitives, then aggregate or reconstruct snapshots asynchronously.
 
@@ -118,16 +102,16 @@ Ophanim uses `MutableReference<T>` for global lifecycle references:
 - `OphanimLoader.PLATFORM`
 - `OphanimLoader.LOGGER`
 - `TaskDispatcher.SELF`
-- `OphanimWeaveBootstrap.SELF`
+- `OphanimWeaveBootstrap.SELF` (transitional; reworked in Phase 3 when Deep Mode is rebuilt)
 
 When adding a global service with similar lifecycle semantics, follow the existing `MutableReference.empty()`, `provide(...)`, `set(...)`, `cleanupAndClear(...)`, and `clear()` pattern. Do not introduce a second singleton style in unrelated code.
 
 ## Math and logging
 
-Use `MonitorMath` for mean, standard deviation, z-score, outlier checks, and packet-size estimates. Keep in mind that `TypeBasedRecorder.StatisticsWindow.asCollection()` boxes values for `MonitorMath`; do not call it from instrumentation hot paths.
+Use `MonitorMath` for mean, standard deviation, z-score, outlier checks, and packet-size estimates. The transitional `StatisticsWindow.asCollection()` boxes values for `MonitorMath`; never call it from hot paths.
 
 Use `OphanimLogger` or the platform logger outside hot paths. Never log from injected measurement wrappers or recorder `record(...)` methods.
 
 ## Legacy migration notes
 
-Treat `probeId`, `ophanim$probeId`, `ProbeIdRegistry`, `OphanimProbeRegistry.assignProbeId(...)`, and primitive probe queues as deprecated migration context only. When touching old code, migrate toward stable semantic string attributes without moving allocation, reflection, lookup, logging, serialization, file I/O, or scheduler work into injected wrappers or recorder `record(...)` hot paths.
+`probeId`, `ophanim$probeId`, and primitive probe queues are deprecated; the probe registries and `record(int,long)` paths are removed in Phase 0. When touching old code, migrate toward semantic attributes and slot handles without moving allocation, reflection, lookup, logging, serialization, file I/O, or scheduler work into hot paths.

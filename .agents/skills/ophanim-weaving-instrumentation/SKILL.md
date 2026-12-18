@@ -19,13 +19,25 @@ Important anchors:
 - `common/src/main/java/me/stella/common/injectors/weave/verify/PatchValidator.java`
 - `bukkit/src/main/java/me/stella/bukkit/injectors`
 
+## Deep Mode status
+
+Deep Mode (runtime weaving) is off in v1 (D1); the v1 collectors do not weave. `OphanimWeaveBootstrap` is transitional legacy and is reworked when Deep Mode is re-enabled. Before re-enabling, all of these are required:
+
+- a bootstrap-visible sink for woven code (woven code must never reference plugin-classloader types)
+- no schema-changing retransforms
+- `TransformedClassRegistry` instead of marker fields
+- a class-name prefilter
+- a resettable transformer
+- byte-based class hierarchy resolution
+- recognizers for `PaperEventManager` (1.21) and `SimplePluginManager` (1.12)
+
 ## Pipeline
 
 The platform bootstrap builds a `PatchRegistry`, then `OphanimWeaveBootstrap.enable(...)` validates patches, initializes `OphanimBridge`, finds `Instrumentation`, installs `OphanimClassFileTransformer`, and retransforms already-loaded targets when supported.
 
 `PatchRegistry` sorts class forks before function injections, then by priority and patch id. Preserve that ordering because function injections may depend on fields or methods copied by class forks.
 
-`OphanimWeaveEngine` reads target bytes with ASM, applies matching patches, writes frames and maxs through `OphanimClassWriter`, and verifies the transformed class is readable. Do not bypass marker fields, diagnostics, or bytecode verification as part of normal edits.
+`OphanimWeaveEngine` reads target bytes with ASM, applies matching patches, writes frames and maxs through `OphanimClassWriter`, and verifies the transformed class is readable. Do not bypass diagnostics or bytecode verification. Marker fields are legacy; `TransformedClassRegistry` replaces them.
 
 ## Patch modes
 
@@ -72,18 +84,7 @@ Inject `LDC` string constants when semantic names are statically known. Bind run
 
 ## Bukkit listener timing
 
-The Bukkit optimized listener timing path should use:
-
-- a semantic listener fork or setup hook that binds stable string fields such as event class, listener/handler class, executor class, and plugin name when the `RegisteredListener` is constructed or registered
-- `SimplePluginManagerCallEventInjection`: function injection targeting `PluginManager.callEvent(Event)` and `RegisteredListener.callEvent(Event)`
-
-Optimized wrappers may bypass generic hook calls, but they must directly emit only:
-
-- stable semantic string fields or constants
-- `System.nanoTime() - start`
-- a static fixed-arity semantic bridge call
-
-Preserve the no-allocation fast path. The `RegisteredListener` instance may remain the stable runtime anchor, but identity must be represented by semantic string references bound before dispatch. Do not pass event objects, listener objects, maps, lists, arrays, or metadata envelopes through the dispatch path.
+The probe-era fork and call-event injection are removed. In v1 the listener collector uses executor swap (plan §4.5.1), not weaving. If Deep Mode is re-enabled, any listener timing patch must bind stable semantic strings before dispatch, emit only string references plus `System.nanoTime() - start` through a static fixed-arity bridge call, and keep the no-allocation fast path. The semantic patch id is `bukkit.simple-plugin-manager.call-event.listener-timing-semantic`.
 
 ## Smart target matching
 
@@ -107,5 +108,5 @@ When adding or changing patches:
 
 - Keep `required = false` unless failure should abort the feature.
 - Include diagnostics that explain what was matched or skipped.
-- Keep fallback API hooks available for runtimes without `-Djdk.attach.allowAttachSelf=true` or `-XX:+EnableDynamicAgentLoading`.
+- Deep Mode needs dynamic attach (`DynamicAttachmentGuard` probes it); it must degrade to the non-weaving collectors when unavailable.
 - Validate with the smallest build or runtime path that exercises the patch.

@@ -1,5 +1,7 @@
 # Copilot Agent Skills Configuration for Project "Ophanim"
 
+> **Superseded (historical only).** Do not follow this file. Canonical guidance is `AGENTS.md` and `.agents/skills/*/SKILL.md`; it describes the pre-v2 architecture (classpath dispatcher scanning, ring-buffer recorder, probe IDs).
+
 This legacy single-file agent note was preserved when the project moved to the
 Intave-style `.agents/skills/<skill-name>/SKILL.md` layout.
 
