@@ -8,7 +8,9 @@ Before editing source code, read the project skill that matches the work:
 - `.agents/skills/ophanim-platform-bindings/SKILL.md` for Bukkit, Velocity, lifecycle fallback, platform providers, dispatchers, plugin metadata, and platform patch registries.
 - `.agents/skills/ophanim-contribution-workflow/SKILL.md` for validation, review, branch, commit, and PR expectations.
 
-The canonical skills live under `.agents/skills`. Claude Code entrypoints under `.claude/skills` delegate to the same content. Antigravity workspace rules live under `.agents/rules` and should point agents back to these skills.
+`AGENTS.md` is the sole top-level agent instruction file in this repository. Record all new agent instructions, architecture constraints, and operational notes in `AGENTS.md` (or canonical skills under `.agents/skills`); do not create or reintroduce `CLAUDE.md`, `GEMINI.md`, or other tool-specific root instruction files.
+
+The canonical skills live under `.agents/skills`. Workspace rules live under `.agents/rules` (such as `.agents/rules/ophanim-core.md`) and should point agents back to `AGENTS.md` and these skills.
 
 Treat source code as the authority. The skills are distilled operational guidance, not replacements for reading nearby implementation.
 

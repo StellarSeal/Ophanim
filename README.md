@@ -1,223 +1,109 @@
-# Ophanim
-
 <div align="center">
+  <br />
+  <img src="public/logo.png" alt="Ophanim Logo" width="160" />
+  <h1>Ophanim</h1>
+  <p><strong>A zero-flag flight recorder and structured telemetry toolkit for Paper, Spigot, and Velocity</strong></p>
 
-**Ophanim** is a Java 21 diagnostic and instrumentation toolkit for Minecraft server platforms, focused on runtime bytecode weaving, semantic telemetry, and low-overhead performance diagnostics for Bukkit/Paper and Velocity deployments.
+  <p>
+    <a href="https://adoptium.net/"><img src="https://img.shields.io/badge/Java-21%2B-6366f1?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java 21+" /></a>
+    <a href="https://maven.apache.org/"><img src="https://img.shields.io/badge/Maven-3.9%2B-c71a36?style=for-the-badge&logo=maven&logoColor=white" alt="Maven 3.9+" /></a>
+    <a href="https://papermc.io/"><img src="https://img.shields.io/badge/Platforms-Paper%20%7C%20Spigot%20%7C%20Velocity-16a34a?style=for-the-badge" alt="Platforms Paper | Spigot | Velocity" /></a>
+    <img src="https://img.shields.io/badge/Status-Rewrite%20In%20Progress-d97706?style=for-the-badge" alt="Status Rewrite In Progress" />
+    <img src="https://img.shields.io/badge/Version-2026.05-0ea5e9?style=for-the-badge" alt="Version 2026.05" />
+  </p>
 
-<br>
-
-![Java 21](https://img.shields.io/badge/Java-21-2f6fdd?style=for-the-badge)
-![Maven](https://img.shields.io/badge/Build-Maven-cb3837?style=for-the-badge)
-![Platforms](https://img.shields.io/badge/Platforms-Bukkit%20%7C%20Velocity-4f8f38?style=for-the-badge)
-![Version](https://img.shields.io/badge/Ophanim-2026.05-8a63d2?style=for-the-badge)
-
+  <p>
+    <a href="#goals--architecture">Goals &amp; Architecture</a> &nbsp;&bull;&nbsp;
+    <a href="#alongside-spark">Alongside spark</a> &nbsp;&bull;&nbsp;
+    <a href="#modules">Modules</a> &nbsp;&bull;&nbsp;
+    <a href="#roadmap">Roadmap</a> &nbsp;&bull;&nbsp;
+    <a href="#contributing">Contributing</a>
+  </p>
 </div>
 
-> [!WARNING]
-> Ophanim installs runtime instrumentation through ByteBuddy and ASM. Full weaving requires Java 21 and JVM attach flags such as `-Djdk.attach.allowAttachSelf=true` and `-XX:+EnableDynamicAgentLoading`. Without dynamic attachment, platform lifecycle fallback paths are used and some telemetry may be unavailable or lower precision.
+> [!IMPORTANT]
+> **P/S:** Ophanim is currently being rewritten, below is the new architecture in construction. No benchmark numbers or live metrics are published yet while the rewrite is underway.
 
-## Overview
+---
 
-Ophanim is structured as a multi-module diagnostics platform rather than a single server plugin. Shared bootstrap, schedulers, telemetry recorders, bytecode patch metadata, transform logic, and diagnostic services live in `common`. Platform binders live in `bukkit` and `velocity`, where they connect server lifecycle events, dispatchers, platform providers, and patch registries to the shared runtime.
+**Ophanim** is a Java 21 diagnostic and telemetry toolkit for Minecraft servers and proxies. Instead of asking operators to pass special JVM agent flags just to see where ticks go, Ophanim is being redesigned around pure Java 21 platform hooks, lightweight Netty pipeline handlers, and Java Flight Recorder streams.
 
-The runtime starts from the platform entrypoint, installs lifecycle bootstrap handling, publishes the active platform and task dispatcher through `OphanimLoader`, then enables `OphanimWeaveBootstrap` with the platform's patch registry and target recognizers.
+Rather than cloning an on-demand CPU profiler, Ophanim is built to run **alongside `spark`**: continuously watching tick boundaries, component counts, tail latencies, and JVM stalls in the background so transient spikes and off-CPU freezes are captured the moment they happen.
 
-## Architecture At A Glance
+> [!NOTE]
+> **Target Environment:** Java 21 or newer, Maven 3.9+, and Paper, Spigot, or Velocity. Bytecode weaving remains planned only as an optional deep-instrumentation mode when agent flags are provided.
 
-```mermaid
-flowchart LR
-    subgraph Common["common"]
-        Loader["OphanimLoader"]
-        Scheduler["TaskDispatcher + ResilientScheduler"]
-        Weave["Patch model, resolver, verifier, ASM transforms"]
-        Runtime["OphanimBridge + recorder registry"]
-        Diagnostics["Statistical diagnostics + session logs"]
-    end
+---
 
-    subgraph Bukkit["bukkit"]
-        BukkitEntry["OphanimBukkit"]
-        BukkitDispatcher["BukkitTaskDispatcher"]
-        BukkitPatches["Bukkit event listener patches"]
-        BukkitRecognizer["Plugin manager recognizer"]
-    end
+## Goals &amp; Architecture
 
-    subgraph Velocity["velocity"]
-        VelocityEntry["OphanimVelocity"]
-        VelocityDispatcher["VelocityTaskDispatcher"]
-        VelocityRuntime["Shared runtime bootstrap"]
-    end
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>&#128268; Zero-Flag Core by Default</h3>
+      <p>Core monitoring plugs into standard Java 21 and server surfaces &mdash; Bukkit/Paper <code>HandlerList</code> wrappers, Netty channel pipelines, tick boundaries, and JFR <code>RecordingStream</code> &mdash; with no <code>-javaagent</code>, <code>allowAttachSelf</code>, or dynamic agent flags required.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>&#129309; Built to Run Alongside spark</h3>
+      <p><code>spark</code> excels at on-demand CPU flamegraphs. Ophanim focuses on continuous flight recording, exact per-component attribution, and off-CPU stall context &mdash; reading shared gauges via <code>spark-api</code> when installed instead of duplicating them.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>&#9889; Built for High-Throughput Hot Paths</h3>
+      <p>Owned listener wrappers and channel-pinned Netty counters avoid reflective lookups and <code>CLASS_FORK</code> field injection. Main-thread timing updates single-writer, double-buffered epoch histograms with zero hot-path allocation, boxing, or blocking.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>&#128269; Slow-Tick Blackbox &amp; Pause Attribution</h3>
+      <p>When a tick stalls, Ophanim aims to preserve a correlated timeline of the listeners, packets, GC pauses, safepoints, monitor locks, and synchronous main-thread file or socket I/O that overlapped it.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>&#128220; Structured Session Telemetry</h3>
+      <p>Aggregation, percentile estimation, baseline drift detection, and JSON Lines session writers run asynchronously on Java 21 virtual threads, producing machine-readable logs suited for post-mortems, deploy diffs, and external dashboards.</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>&#129516; Optional Deep Instrumentation</h3>
+      <p>Ophanim's ASM and ByteBuddy weaving engine is retained as an opt-in layer for environments that enable agent attachment &mdash; extending reach to arbitrary target methods without blocking everyday server deployments.</p>
+    </td>
+  </tr>
+</table>
 
-    Bukkit --> Common
-    Velocity --> Common
-    BukkitPatches --> Weave
-    BukkitRecognizer --> Weave
-    Weave --> Runtime
-    Runtime --> Diagnostics
-```
+---
 
-| Module | Role | Source footprint |
-| --- | --- | ---: |
-| `common` | Shared bootstrap, lifecycle advice, platform abstractions, schedulers, logging, telemetry, diagnostics, patch metadata, resolvers, verifiers, and transform engine | 102 main Java files |
-| `bukkit` | Bukkit/Paper plugin entrypoint, task dispatcher, provider, dynamic weaving bootstrap, event/listener patches, recognizer, and fallback path | 10 main Java files |
-| `velocity` | Velocity plugin entrypoint, task dispatcher, provider, and shared weaving bootstrap | 4 main Java files |
+## Alongside `spark`
 
-## Runtime Bootstrap
+| Question | `spark` | Ophanim (In Construction) |
+| --- | --- | --- |
+| **Which Java methods burned CPU during a profile?** | On-demand CPU stack sampler &amp; flamegraphs | Defers to `spark` (and reads `spark-api` gauges when present) |
+| **What happened during a single random lag spike?** | Requires starting a profiler beforehand | Always-on slow-tick blackbox captures the offending tick timeline |
+| **How many times did a listener or packet fire, and at what tail latency?** | Statistical sampling estimates | Exact call/byte counts, tick-budget share, and epoch tail histograms |
+| **Did the main thread freeze on GC, a lock, or blocking I/O?** | CPU sampling under-weights off-CPU waits | Java 21 JFR `RecordingStream` tags GC pauses, safepoints, locks, and sync I/O |
+| **Can sessions be diffed across server restarts?** | One-off web viewer snapshots | Structured per-session JSON Lines logs for automated diffing and alerts |
 
-```mermaid
-sequenceDiagram
-    participant Platform as Bukkit/Velocity
-    participant Entry as Platform entrypoint
-    participant Lifecycle as PlatformLifecycleBootstrap
-    participant Loader as OphanimLoader
-    participant Weave as OphanimWeaveBootstrap
-    participant Diagnostics as Diagnostics/logging services
+---
 
-    Platform->>Entry: enable or initialize
-    Entry->>Lifecycle: install lifecycle advice
-    Lifecycle->>Loader: invoke @PlatformInitialize
-    Loader->>Loader: publish platform, logger, SystemInfo, TaskDispatcher
-    Entry->>Weave: enable patch registry
-    Weave->>Weave: validate patches
-    Weave->>Weave: install ByteBuddy transformer
-    Weave->>Platform: retransform loaded targets when supported
-    Weave->>Diagnostics: start session logs and statistical snapshots
-```
+## Modules
 
-| Stage | Implementation detail |
-| ---: | --- |
-| 1 | Platform entrypoint loads `PlatformLifecycleBootstrap` from a static initializer |
-| 2 | Lifecycle advice invokes methods annotated with `@PlatformInitialize` and `@PlatformShutdown` when dynamic attach is available |
-| 3 | Fallback lifecycle invocation calls platform methods directly when dynamic lifecycle instrumentation is unavailable |
-| 4 | `OphanimLoader` creates the platform descriptor, shared logger, OSHI `SystemInfo`, and platform-specific `TaskDispatcher` |
-| 5 | `OphanimWeaveBootstrap` validates the patch registry, initializes `OphanimBridge`, installs the transformer, and retransforms loaded classes when possible |
-| 6 | Session logging and statistical diagnostics start after weaving is enabled |
-
-## Instrumentation Surface
-
-| Area | What Ophanim provides |
+| Module | Role |
 | --- | --- |
-| Patch DSL | `@OphanimPatch`, `@Target`, `@InjectFunction`, `@At`, capture annotations, and patch mode metadata |
-| Target resolution | Exact class/method resolution plus smart recognizers for platform-specific loaded classes |
-| Bytecode transforms | ASM-backed function injection, class fork transforms, local allocation helpers, marker methods, and transform diagnostics |
-| Validation | Patch validation, hot-path safety checks, bytecode verification, warnings, and hard failures before installation |
-| Runtime bridge | `OphanimBridge` exposes fixed-arity hot-path methods for listener timing and recording state |
-| Bukkit event monitoring | Bukkit currently registers listener/event timing patches for plugin manager and registered listener execution paths |
-| Velocity runtime | Velocity currently boots the shared runtime with an empty patch registry, leaving room for future Velocity-specific instrumentation |
-| Fallback behavior | Bukkit installs a lower-precision event monitor fallback when weaving cannot be enabled |
+| `common` | Shared lifecycle bootstrap, `TaskDispatcher` / `ResilientScheduler`, semantic component registry, double-buffered epoch histograms, JFR monitor, diagnostic aggregation, session JSONL writers, and optional ASM weave engine |
+| `bukkit` | Paper/Spigot plugin entrypoint, `BukkitTaskDispatcher`, zero-flag listener &amp; Netty collectors, tick tracker, optional `spark-api` bridge, and optional Bukkit weave patches |
+| `velocity` | Velocity plugin entrypoint, `VelocityTaskDispatcher`, proxy Netty/event collectors, and shared runtime bootstrap |
 
-## Telemetry Model
+---
 
-Ophanim's current canonical telemetry path uses semantic string attributes rather than legacy numeric probe IDs. The legacy `probeId` APIs still exist for migration compatibility, but new telemetry should flow through semantic keys.
+## Roadmap
 
-| Component | Role |
-| --- | --- |
-| `MonitorType` | Domain enum for listeners, events, ticks, CPU, and packets |
-| `SemanticMetricKey` | Aggregation key for monitor type plus stable semantic attributes |
-| `OphanimBridge.emitListenerTiming(...)` | Allocation-free hot-path listener timing emission |
-| `TypeBasedRecorder` | Primitive MPSC ring buffer that accepts stable string references and duration values |
-| `StatisticsWindow` | Bounded sample window used by asynchronous aggregation |
-| `StatisticalDiagnosticService` | Computes count, min, max, mean, p95, spike count, last spike, and dropped frame metrics |
-| `SessionLogManager` | Creates per-session JSON Lines outputs under `ophanim-logs/sessions/<session-id>/` |
+- [ ] **Green Build &amp; Lifecycle Cleanup:** Resolve pending compile/test-harness gaps, fix dispatcher discovery and JSONL/scheduler shutdown paths, and align module packaging.
+- [ ] **Core Metric Engine:** Introduce sealed semantic `ComponentId` descriptors, off-path registry slots, double-buffered `EpochHistogram` accounting, and wired slow-tick blackbox / session output.
+- [ ] **Zero-Flag Bukkit &amp; JFR Collectors:** Implement `HandlerList` listener wrapping, Netty `ChannelDuplexHandler` packet accounting, Java 21 JFR pause/lock/I/O correlation, and read-only `spark-api` integration.
+- [ ] **Velocity Collectors &amp; Optional Deep Mode:** Add proxy-side zero-flag collectors, decouple platform symbols from `common` weaving, and retire legacy `probeId` paths.
+- [ ] **Verification &amp; Benchmarks:** Validate hot-path overhead with JMH microbenchmarks and live Paper/Velocity test runs before publishing performance figures.
 
-For listener timing, the semantic key maps fields as follows:
+---
 
-| Attribute | Meaning |
-| --- | --- |
-| `primary` | Event class name |
-| `secondary` | Listener or handler class name |
-| `tertiary` | Executor class name |
-| `quaternary` | Plugin name |
+## Contributing
 
-## Diagnostics And Logs
-
-Ophanim starts diagnostics after successful weaving bootstrap.
-
-| Output | Purpose |
-| --- | --- |
-| `ophanim-logs/sessions/<session-id>/metadata.jsonl` | Session start/end metadata, platform, and version |
-| `ophanim-logs/sessions/<session-id>/telemetry.jsonl` | Structured telemetry frames when emitted through the session logger |
-| `ophanim-logs/sessions/<session-id>/diagnostics.jsonl` | Statistical diagnostic snapshots |
-
-Default diagnostic settings currently compute snapshots every `5000` milliseconds and flag spikes at both `2.0x` mean and `3.0` standard deviations.
-
-## Platform Binders
-
-| Platform | Entrypoint | Dispatcher | Packaging notes |
-| --- | --- | --- | --- |
-| Bukkit/Paper | `me.stella.bukkit.OphanimBukkit` | `BukkitTaskDispatcher` | Builds `Ophanim-Bukkit.jar`; plugin metadata lives in `bukkit/src/main/resources/plugin.yml` |
-| Velocity | `me.stella.velocity.OphanimVelocity` | `VelocityTaskDispatcher` | Builds `Ophanim-Velocity.jar`; plugin metadata is generated from the Velocity `@Plugin` annotation |
-
-The Bukkit binder targets startup loading and declares Netty as a Bukkit library. ProtocolLib and spark are provided-scope integration dependencies. The Velocity binder shades the shared runtime dependencies needed by the common module.
-
-## Requirements
-
-| Requirement | Notes |
-| --- | --- |
-| Java | 21+ |
-| Build tool | Maven 3.9+ recommended |
-| Bukkit API | Spigot API `1.21.4-R0.1-SNAPSHOT` |
-| Velocity API | Velocity API `3.5.0-SNAPSHOT` |
-| Runtime instrumentation | `-Djdk.attach.allowAttachSelf=true` and `-XX:+EnableDynamicAgentLoading` for full dynamic attach support |
-| Optional platform integrations | ProtocolLib `5.1.0` and spark API `0.1-SNAPSHOT` are declared as provided dependencies for Bukkit |
-
-## Build
-
-```bash
-mvn -DskipTests package
-```
-
-Focused module checks:
-
-```bash
-mvn -pl common test
-mvn -pl bukkit -am package
-mvn -pl velocity -am package
-```
-
-Full verification, including configured jar copy behavior:
-
-```bash
-mvn verify
-```
-
-Build outputs are produced by the platform modules:
-
-| Module | Artifact |
-| --- | --- |
-| `bukkit` | `bukkit/target/Ophanim-Bukkit.jar` |
-| `velocity` | `velocity/target/Ophanim-Velocity.jar` |
-| `verify` phase copy | `out/` receives final jars through the configured Maven resources execution |
-
-## Install
-
-1. Build the desired platform jar with Maven.
-2. Place `Ophanim-Bukkit.jar` into a Bukkit/Paper server `plugins/` directory or `Ophanim-Velocity.jar` into a Velocity `plugins/` directory.
-3. Start the server with Java 21.
-4. For full runtime weaving, include `-Djdk.attach.allowAttachSelf=true` and `-XX:+EnableDynamicAgentLoading` in the JVM arguments.
-5. Check startup logs for dynamic attach status, patch validation warnings, and whether fallback lifecycle paths were used.
-6. Inspect `ophanim-logs/sessions/` for session metadata and diagnostic output.
-
-## Development Notes
-
-| Rule | Why it matters |
-| --- | --- |
-| Keep hot paths fixed-arity | Injected hooks should avoid allocation, reflection, logging, scheduling, serialization, and blocking work |
-| Keep semantic telemetry canonical | New runtime telemetry should identify work by stable semantic attributes rather than new numeric probe IDs |
-| Keep platform code thin | Bukkit and Velocity modules should bind lifecycle, dispatcher, provider, recognizer, and patch registry concerns to shared common runtime behavior |
-| Keep weaving validated | Patch definitions should pass registry validation, bytecode verification, and hot-path safety checks before runtime installation |
-| Keep dynamic attach fallbacks | Platform lifecycle fallback paths are required for JVMs that cannot install ByteBuddy lifecycle advice |
-| Keep diagnostics off-thread | Aggregation, percentile math, spike detection, and log commits belong on asynchronous or virtual-thread paths |
-
-## Tests
-
-Current test coverage lives under `common/src/test/java` and covers semantic telemetry keys/frames, diagnostic settings, session logging, logger smoke behavior, and dynamic attachment guard behavior.
-
-```bash
-mvn test
-```
-
-## AI Assistance & Development Transparency
-
-This project contains local AI-agent guidance under `.agents/skills` and documents architecture constraints in `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md`.
-
-AI assistance may be used for implementation, refactoring, documentation, and architecture exploration, but source changes are expected to follow the project-local rules: Java 21, Maven module boundaries, dynamic attach fallback preservation, platform ownership boundaries, semantic telemetry, and human review before production use.
+Read [AGENTS.md](AGENTS.md) for the engineering constraints and [.agents/skills](.agents/skills) for module-specific guidance before modifying source files.

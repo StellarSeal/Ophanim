@@ -18,4 +18,5 @@ Keep source edits conservative:
 - Preserve `MutableReference` singleton-style lifecycle where it is already used.
 - Preserve dynamic attach fallback behavior for Bukkit and Velocity.
 - Do not introduce or preserve `probeId` as the active runtime identity model.
+- Record new agent notes and top-level instructions in `AGENTS.md` only; do not create `CLAUDE.md` or `GEMINI.md`.
 - Run the smallest meaningful validation after changes.
