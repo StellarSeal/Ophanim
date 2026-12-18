@@ -26,6 +26,7 @@
         <asm.version>9.9.1</asm.version>
         <annotations.version>26.1.0</annotations.version>
         <junit.version>5.11.4</junit.version>
+        <jmh.version>1.37</jmh.version>
         <ophanim.stress.seconds>2</ophanim.stress.seconds>
 
         <!-- Bukkit Dependencies -->
@@ -40,6 +41,16 @@
         <maven.resources.plugin.version>3.3.1</maven.resources.plugin.version>
         <maven.surefire.plugin.version>3.5.2</maven.surefire.plugin.version>
     </properties>
+
+    <profiles>
+        <profile>
+            <!-- JMH module; opt in with -Pbenchmarks. Never part of the default reactor. -->
+            <id>benchmarks</id>
+            <modules>
+                <module>benchmarks</module>
+            </modules>
+        </profile>
+    </profiles>
 
     <repositories>
         <repository>
