@@ -24,7 +24,7 @@ Do not edit `target/` or generated build output. Preserve the current multi-modu
 - ByteBuddy and ASM are shaded and relocated to `me.stella.libs.bytebuddy` / `me.stella.libs.asm`; the ByteBuddy version is managed in the parent pom.
 - No OSHI, Guava, JOL, Netty, or ProtocolLib. Velocity provides Guava, but Ophanim code must not use it.
 - Tests are JUnit 5 via Surefire; no exec-plugin smoke mains.
-- A `benchmarks` module is planned for Phase 1.
+- `benchmarks` holds JMH benchmarks and is opt-in: `mvn -Pbenchmarks -pl benchmarks -am -DskipTests package`, then run `benchmarks/target/benchmarks.jar` with JDK 21. It is never shaded into the plugins.
 - Details: `docs/REWRITE_PLAN.md` D19 (local).
 
 ## Architecture map
@@ -46,7 +46,7 @@ Use these package boundaries:
 - `me.stella.common.injectors.weave.match`: statement selectors for invocation, declaration, and opcode matches.
 - `me.stella.common.injectors.weave.transform`: ASM transform engine, class fork transformer, function injection transformer, class writer, markers, diagnostics, and failures.
 - `me.stella.common.injectors.weave.runtime`: runtime flags, semantic telemetry bridge, and transformed-class registry.
-- `me.stella.common.monitors`: semantic telemetry attributes/metadata, recorder lookup, recorders (transitional `TypeBasedRecorder`, replaced by the MetricRegistry model in Phase 1), and monitor domains.
+- `me.stella.common.metrics`: component ids, `MetricRegistry`, `MetricEngine`, tick ledger, `MetricReader`, and `MetricsService`.
 - `me.stella.common.scheduler`: `TaskDispatcher`, `ExecutionThreadType`, `ResilientScheduler`, and task handles.
 - `me.stella.common.utility`: small reference/record helpers.
 - `me.stella.bukkit` and `me.stella.velocity`: platform entrypoints plus platform-local injectors, dispatchers, and providers.

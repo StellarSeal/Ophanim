@@ -20,7 +20,7 @@ Legacy `probeId` guidance may appear only in migration notes or historical refer
 
 - The v2 rewrite (decision D18) is the sanctioned lifecycle redesign for rule 6 below: no agent attach at boot, lifecycle driven directly by `PlatformLifecycleInvoker`, dynamic attach only for opt-in Deep Mode (off in v1).
 - Planning docs live locally under `docs/` (gitignored): `docs/REWRITE_PLAN.md` (authoritative), `docs/phases/PHASE*.md` (per-phase specs). While a rewrite phase is in progress, the plan overrides the skills where they conflict; update the skills as each phase lands.
-- Transitional classes (`TypeBasedRecorder`, `StatisticsWindow`, `OphanimWeaveBootstrap`) are legacy and are replaced in the phase the plan names; do not extend them.
+- `OphanimWeaveBootstrap` is transitional legacy, reworked when Deep Mode is rebuilt; do not extend it. Runtime metrics live in `me.stella.common.metrics`.
 - Invariants:
   - Java 21 only (`--release 21`); no Java 22+ APIs.
   - Values stored in a `ClassValue` must be JDK types (no plugin-classloader types).
