@@ -1,8 +1,7 @@
 package me.stella.bukkit;
 
-import me.stella.bukkit.injectors.BukkitWeavingBootstrap;
 import me.stella.bukkit.platform.BukkitPlatformProvider;
-import me.stella.common.bootstrap.lifecycle.PlatformLifecycleBootstrap;
+import me.stella.common.bootstrap.lifecycle.PlatformLifecycleInvoker;
 import me.stella.common.injectors.annotations.PlatformInitialize;
 import me.stella.common.injectors.annotations.PlatformShutdown;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -13,10 +12,6 @@ public class OphanimBukkit extends JavaPlugin {
 
     private static OphanimBukkit main;
 
-    static {
-        PlatformLifecycleBootstrap.install();
-    }
-
     public static OphanimBukkit get() {
         return main;
     }
@@ -26,9 +21,9 @@ public class OphanimBukkit extends JavaPlugin {
     public void onEnable() {
         main = this;
         try {
-            BukkitWeavingBootstrap.enable(this);
+            PlatformLifecycleInvoker.initialize(this, "onEnable");
         } catch (Exception exception) {
-            getLogger().log(Level.SEVERE, "Failed to bootstrap Ophanim Bukkit weaving", exception);
+            getLogger().log(Level.SEVERE, "Failed to start Ophanim", exception);
         }
     }
 
@@ -36,7 +31,7 @@ public class OphanimBukkit extends JavaPlugin {
     @Override
     public void onDisable() {
         try {
-            BukkitWeavingBootstrap.disable(this);
+            PlatformLifecycleInvoker.shutdown(this, "onDisable");
         } catch (Exception exception) {
             getLogger().log(Level.SEVERE, "Failed to shutdown Ophanim", exception);
         }

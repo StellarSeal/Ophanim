@@ -11,8 +11,6 @@ import org.bukkit.plugin.RegisteredListener;
  * 
  * <p>These fields are assigned once during registration setup (off hot path)
  * and read cheaply during event dispatch (hot path).
- * 
- * <p>This replaces the deprecated {@code RegisteredListenerProbeFork} which used probe IDs.
  */
 @OphanimPatch(
         id = "bukkit.registered-listener.semantic-fields",

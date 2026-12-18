@@ -10,6 +10,7 @@ import java.util.function.Supplier;
 public class MutableReference<T> {
 
     private final AtomicReference<T> object = new AtomicReference<>(null);
+    private final Object provideLock = new Object();
     private final AtomicReference<Consumer<T>> dispatcher = new AtomicReference<>(null);
 
     public MutableReference(@Nullable T object) {
@@ -44,9 +45,17 @@ public class MutableReference<T> {
     }
 
     public T provide(Supplier<T> provider) {
-        if(!isSet())
-            set(provider.get());
-        return this.object.get();
+        T current = this.object.get();
+        if(current != null)
+            return current;
+        synchronized(this.provideLock) {
+            current = this.object.get();
+            if(current == null) {
+                current = provider.get();
+                set(current);
+            }
+            return current;
+        }
     }
 
     public Optional<T> asOptional() {
@@ -58,9 +67,9 @@ public class MutableReference<T> {
     }
 
     public void cleanupAndClear(Consumer<T> cleanupFunction) {
-        if(this.object.get() != null)
-            cleanupFunction.accept(this.object.get());
-        this.clear();
+        T previous = this.object.getAndSet(null);
+        if(previous != null)
+            cleanupFunction.accept(previous);
     }
 
     @Override

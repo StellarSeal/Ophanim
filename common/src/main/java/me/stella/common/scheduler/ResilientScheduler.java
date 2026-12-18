@@ -5,6 +5,7 @@ import me.stella.common.logging.OphanimLogger;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -13,10 +14,13 @@ import java.util.logging.Logger;
 
 public class ResilientScheduler implements AutoCloseable {
 
+    private static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(5);
+
     private final Logger logger;
     private final ExecutorService asyncExecutor;
     private final ExecutorService virtualExecutor;
     private final ScheduledExecutorService timingExecutor;
+    private final AtomicLong skippedRuns = new AtomicLong();
     private final AtomicLong lastHeartbeatMillis = new AtomicLong(System.currentTimeMillis());
 
     public ResilientScheduler(int asyncThreadCount) {
@@ -35,6 +39,8 @@ public class ResilientScheduler implements AutoCloseable {
                 namedFactory("ophanim-timer")
         );
         scheduler.setRemoveOnCancelPolicy(true);
+        // Pending delayed tasks must not hold close() open until their delay elapses.
+        scheduler.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         this.timingExecutor = scheduler;
 
         // Dedicated heartbeat to detect timer stalls.
@@ -137,9 +143,37 @@ public class ResilientScheduler implements AutoCloseable {
 
     @Override
     public void close() {
-        timingExecutor.shutdownNow();
-        virtualExecutor.shutdownNow();
-        asyncExecutor.shutdownNow();
+        // Stop periodic/delayed triggers first so no new work is queued, then drain in-flight work.
+        timingExecutor.shutdown();
+        virtualExecutor.shutdown();
+        asyncExecutor.shutdown();
+        long deadline = System.nanoTime() + CLOSE_TIMEOUT.toNanos();
+        boolean interrupted = false;
+        try {
+            for (ExecutorService executor : new ExecutorService[]{timingExecutor, asyncExecutor, virtualExecutor}) {
+                long remaining = deadline - System.nanoTime();
+                try {
+                    if (remaining <= 0 || !executor.awaitTermination(remaining, TimeUnit.NANOSECONDS)) {
+                        break;
+                    }
+                } catch (InterruptedException exception) {
+                    interrupted = true;
+                    break;
+                }
+            }
+        } finally {
+            timingExecutor.shutdownNow();
+            virtualExecutor.shutdownNow();
+            asyncExecutor.shutdownNow();
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /** Number of fixed-rate runs skipped because the previous run was still executing. */
+    public long skippedRuns() {
+        return skippedRuns.get();
     }
 
     private <T> TaskHandle<T> submit(ExecutorService executor, Callable<T> task, String taskType) {
@@ -238,16 +272,29 @@ public class ResilientScheduler implements AutoCloseable {
         long delayMillis = Math.max(0L, initialDelay.toMillis());
         long periodMillis = Math.max(1L, period.toMillis());
 
+        AtomicBoolean running = new AtomicBoolean();
         ScheduledFuture<?> future = timingExecutor.scheduleAtFixedRate(
-                () -> executor.execute(() -> {
-                    try {
-                        task.run();
-                    } catch (Throwable throwable) {
-                        status.completeExceptionally(throwable);
-                        logger.log(Level.WARNING, "Unhandled scheduler error in " + taskType, throwable);
-                        throw new RuntimeException(throwable);
+                () -> {
+                    if (!running.compareAndSet(false, true)) {
+                        skippedRuns.incrementAndGet();
+                        return;
                     }
-                }),
+                    try {
+                        executor.execute(() -> {
+                            try {
+                                task.run();
+                            } catch (Throwable throwable) {
+                                status.completeExceptionally(throwable);
+                                logger.log(Level.WARNING, "Unhandled scheduler error in " + taskType, throwable);
+                            } finally {
+                                running.set(false);
+                            }
+                        });
+                    } catch (Throwable throwable) {
+                        running.set(false);
+                        throw throwable;
+                    }
+                },
                 delayMillis,
                 periodMillis,
                 TimeUnit.MILLISECONDS

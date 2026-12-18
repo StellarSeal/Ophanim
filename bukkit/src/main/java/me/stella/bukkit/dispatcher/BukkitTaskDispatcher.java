@@ -1,15 +1,12 @@
 package me.stella.bukkit.dispatcher;
 
 import me.stella.bukkit.OphanimBukkit;
-import me.stella.common.injectors.annotations.Platform;
-import me.stella.common.platform.ServerPlatform;
 import me.stella.common.scheduler.TaskDispatcher;
 import org.bukkit.Bukkit;
 
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 
-@Platform(platform = ServerPlatform.BUKKIT)
 public class BukkitTaskDispatcher extends TaskDispatcher {
 
     @Override

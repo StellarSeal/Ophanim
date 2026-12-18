@@ -17,10 +17,6 @@ public final class OphanimLoader {
     public static final MutableReference<OphanimPlatform> PLATFORM = MutableReference.empty();
     public static final MutableReference<OphanimLogger> LOGGER = MutableReference.empty();
 
-    static {
-        PlatformLifecycleBootstrap.install();
-    }
-
     private OphanimLoader() {
     }
 
@@ -39,20 +35,25 @@ public final class OphanimLoader {
     public static void build(PlatformInitialize initialization) throws Exception {
         Class<? extends PlatformProvider> providerClass = initialization.provider();
         PlatformProvider provider = providerClass.getDeclaredConstructor().newInstance();
-        build(provider.create());
+        build(provider);
     }
 
-    private static synchronized void build(OphanimPlatform platform) throws Exception {
+    private static synchronized void build(PlatformProvider provider) throws Exception {
+        OphanimPlatform platform = provider.create();
         if (platform == null) {
             throw new IllegalArgumentException("Platform provider returned null");
         }
-        LOGGER.provide(() -> OphanimLogger.shared("Ophanim-" + platform.version(), Level.INFO));
-        if (!PLATFORM.isSet()) {
-            PLATFORM.set(platform);
+        OphanimRuntime existing = OphanimRuntime.SELF.get();
+        if (existing != null && existing.state() == OphanimRuntime.State.STARTED) {
+            return;
         }
-        if (!TaskDispatcher.SELF.isSet()) {
-            TaskDispatcher.SELF.set(TaskDispatcherLocator.findDispatcher(platform.platform()));
+        TaskDispatcher dispatcher = provider.dispatcher();
+        if (dispatcher == null) {
+            throw new IllegalArgumentException("Platform provider returned no dispatcher");
         }
+        OphanimLogger logger = LOGGER.provide(() -> OphanimLogger.shared("Ophanim-" + platform.version(), Level.INFO));
+        PLATFORM.set(platform);
+        new OphanimRuntime(platform, dispatcher, logger).start();
     }
 
     public static OphanimLogger logger() {
@@ -60,29 +61,8 @@ public final class OphanimLoader {
     }
 
     public static synchronized void shutdown() {
-        // Shutdown diagnostics and logging services first to capture final state
-        me.stella.common.diagnostics.StatisticalDiagnosticService.SELF.cleanupAndClear(
-                service -> {
-                    try {
-                        service.close();
-                    } catch (Exception e) {
-                        OphanimLogger.shared().log(Level.WARNING, "Failed to close diagnostic service", e);
-                    }
-                }
-        );
-        
-        me.stella.common.logging.session.SessionLogManager.SELF.cleanupAndClear(
-                manager -> {
-                    try {
-                        manager.close();
-                    } catch (Exception e) {
-                        OphanimLogger.shared().log(Level.WARNING, "Failed to close session log manager", e);
-                    }
-                }
-        );
-        
+        OphanimRuntime.SELF.cleanupAndClear(OphanimRuntime::stop);
         LOGGER.cleanupAndClear(OphanimLogger::shutdown);
         PLATFORM.clear();
-        TaskDispatcher.SELF.clear();
     }
 }

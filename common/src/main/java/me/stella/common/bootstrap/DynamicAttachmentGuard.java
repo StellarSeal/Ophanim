@@ -12,6 +12,23 @@ public final class DynamicAttachmentGuard {
     private DynamicAttachmentGuard() {
     }
 
+    /** Result of a non-throwing readiness probe. */
+    public record AttachCapability(boolean javaOk, boolean allowAttachSelf, boolean dynamicLoadingFlag) {
+    }
+
+    public static AttachCapability probe() {
+        try {
+            List<String> arguments = ManagementFactory.getRuntimeMXBean().getInputArguments();
+            return new AttachCapability(
+                    Runtime.version().feature() >= MINIMUM_JAVA_FEATURE_VERSION,
+                    "true".equals(System.getProperty(SELF_ATTACH_PROPERTY)),
+                    arguments != null && arguments.contains(ENABLE_DYNAMIC_LOADING_FLAG)
+            );
+        } catch (Throwable ignored) {
+            return new AttachCapability(false, false, false);
+        }
+    }
+
     public static void ensureReady() {
         ensureReady(Runtime.version().feature(), System.getProperty(SELF_ATTACH_PROPERTY),
                 ManagementFactory.getRuntimeMXBean().getInputArguments());

@@ -7,12 +7,14 @@ import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.ProxyServer;
-import me.stella.common.bootstrap.lifecycle.PlatformLifecycleBootstrap;
+import com.velocitypowered.api.plugin.annotation.DataDirectory;
+import me.stella.common.bootstrap.lifecycle.PlatformLifecycleInvoker;
 import me.stella.common.injectors.annotations.PlatformInitialize;
 import me.stella.common.injectors.annotations.PlatformShutdown;
-import me.stella.velocity.injectors.VelocityWeavingBootstrap;
 import me.stella.velocity.platform.VelocityPlatformProvider;
 import org.slf4j.Logger;
+
+import java.nio.file.Path;
 
 @Plugin(
         id = "ophanim",
@@ -25,24 +27,26 @@ public class OphanimVelocity {
 
     private static OphanimVelocity main;
     private static ProxyServer proxyServer;
+    private static volatile Path dataDirectory;
 
     private final ProxyServer server;
     private final Logger logger;
 
-    static {
-        PlatformLifecycleBootstrap.install();
-    }
-
     @Inject
-    public OphanimVelocity(ProxyServer server, Logger logger) {
+    public OphanimVelocity(ProxyServer server, Logger logger, @DataDirectory Path dataDirectory) {
         this.server = server;
         this.logger = logger;
         main = this;
         proxyServer = server;
+        OphanimVelocity.dataDirectory = dataDirectory;
     }
 
     public static OphanimVelocity get() {
         return main;
+    }
+
+    public static Path dataDirectory() {
+        return dataDirectory;
     }
 
     public static ProxyServer server() {
@@ -57,9 +61,9 @@ public class OphanimVelocity {
     @PlatformInitialize(provider = VelocityPlatformProvider.class)
     public void initialize() {
         try {
-            VelocityWeavingBootstrap.enable(this);
+            PlatformLifecycleInvoker.initialize(this, "initialize");
         } catch (Exception exception) {
-            logger.error("Failed to bootstrap Ophanim Velocity weaving", exception);
+            logger.error("Failed to start Ophanim", exception);
         }
     }
 
@@ -71,7 +75,7 @@ public class OphanimVelocity {
     @PlatformShutdown
     public void shutdown() {
         try {
-            VelocityWeavingBootstrap.disable(this);
+            PlatformLifecycleInvoker.shutdown(this, "shutdown");
         } catch (Exception exception) {
             logger.error("Failed to shutdown Ophanim", exception);
         }

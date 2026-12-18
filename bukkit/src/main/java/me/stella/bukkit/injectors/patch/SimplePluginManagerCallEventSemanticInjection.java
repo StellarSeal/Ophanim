@@ -21,8 +21,6 @@ import org.bukkit.plugin.RegisteredListener;
 /**
  * Semantic listener timing injection that emits string-based telemetry attributes.
  * 
- * <p>This replaces the deprecated {@code SimplePluginManagerCallEventInjection} which used probe IDs.
- * 
  * <p>The transform engine recognizes this patch ID and generates an optimized inline wrapper
  * that reads semantic fields from the forked RegisteredListener and emits via
  * {@link OphanimBridge#emitListenerTiming}.

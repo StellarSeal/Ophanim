@@ -23,6 +23,10 @@ public abstract class TaskDispatcher {
         return scheduler;
     }
 
+    public void close() {
+        scheduler.close();
+    }
+
     public CompletableFuture<Void> dispatch(ExecutionThreadType thread, Runnable runnable) {
         switch(thread) {
             case SYNC -> {

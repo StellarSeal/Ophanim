@@ -9,8 +9,6 @@ import me.stella.common.injectors.weave.runtime.OphanimBridge;
 import me.stella.common.injectors.weave.runtime.TransformedClassRegistry;
 import me.stella.common.injectors.weave.transform.OphanimClassFileTransformer;
 import me.stella.common.injectors.weave.transform.OphanimWeaveEngine;
-import me.stella.common.scheduler.ResilientScheduler;
-import me.stella.common.scheduler.TaskDispatcher;
 import me.stella.common.utility.MutableReference;
 import me.stella.common.injectors.weave.verify.PatchValidator;
 import net.bytebuddy.agent.ByteBuddyAgent;
@@ -73,17 +71,10 @@ public final class OphanimWeaveBootstrap {
             logger.warning("Ophanim runtime weaving installed without class retransformation support");
         }
         SELF.set(this);
-        
-        // Start diagnostics and logging services after weaving is enabled
-        startServices();
-        
         return true;
     }
 
     public synchronized void disable() {
-        // Stop services before disabling weaving
-        stopServices();
-        
         if (instrumentation != null && transformer != null) {
             instrumentation.removeTransformer(transformer);
         }
@@ -92,64 +83,6 @@ public final class OphanimWeaveBootstrap {
         SELF.clear();
     }
     
-    private void startServices() {
-        try {
-            // Determine platform name
-            String platformName = OphanimLoader.PLATFORM.asOptional()
-                    .map(p -> p.platform().name())
-                    .orElse("unknown");
-            
-            String version = OphanimLoader.PLATFORM.asOptional()
-                    .map(me.stella.common.platform.OphanimPlatform::version)
-                    .orElse("unknown");
-            
-            // Start session log manager
-            me.stella.common.logging.session.SessionLogManager logManager = 
-                    me.stella.common.logging.session.SessionLogManager.create(platformName, version);
-            me.stella.common.logging.session.SessionLogManager.SELF.set(logManager);
-            // Transitional wiring (WP-B2 moves service ownership to OphanimRuntime)
-            TaskDispatcher dispatcher = TaskDispatcher.SELF.get();
-            ResilientScheduler scheduler = dispatcher == null ? null : dispatcher.scheduler();
-            logManager.startAutoCommit(scheduler);
-            
-            // Start diagnostic service
-            me.stella.common.diagnostics.StatisticalDiagnosticService diagnosticService = 
-                    new me.stella.common.diagnostics.StatisticalDiagnosticService(
-                            me.stella.common.diagnostics.DiagnosticSettings.DEFAULT
-                    );
-            me.stella.common.diagnostics.StatisticalDiagnosticService.SELF.set(diagnosticService);
-            diagnosticService.start(scheduler);
-            
-            // Register JVM shutdown hook
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                logger.info("Ophanim shutdown hook executing");
-                stopServices();
-            }, "ophanim-shutdown"));
-            
-            logger.info("Ophanim diagnostics and logging services started");
-        } catch (Exception e) {
-            logger.log(Level.WARNING, "Failed to start Ophanim services", e);
-        }
-    }
-    
-    private void stopServices() {
-        me.stella.common.diagnostics.StatisticalDiagnosticService.SELF.asOptional().ifPresent(service -> {
-            try {
-                service.close();
-            } catch (Exception e) {
-                logger.log(Level.WARNING, "Failed to close diagnostic service", e);
-            }
-        });
-        
-        me.stella.common.logging.session.SessionLogManager.SELF.asOptional().ifPresent(manager -> {
-            try {
-                manager.close();
-            } catch (Exception e) {
-                logger.log(Level.WARNING, "Failed to close session log manager", e);
-            }
-        });
-    }
-
     private Instrumentation findInstrumentation() {
         try {
             return ByteBuddyAgent.getInstrumentation();
